@@ -11,7 +11,7 @@ import { Drive } from './drive.js';
 import { ReportWriter, reportContext } from './ai.js';
 import { GitHub, splitReport } from './github.js';
 import { Auth } from './auth.js';
-import { SetupStore, guessPlayerUrl, checkPlayer } from './setup.js';
+import { SetupStore, guessPlayerUrl, checkPlayer, playerTakesShortLinks } from './setup.js';
 import { Integrations } from './integrations.js';
 
 const storage = new LocalStorage(config.dataDir);
@@ -28,9 +28,24 @@ function applySetup() {
   const local = setup.saved.storage === 'local';
   drive.clientId = local ? '' : setup.get('googleClientId');
   drive.clientSecret = local ? '' : setup.get('googleClientSecret');
-  drive.viewerUrl = setup.get('viewerUrl').replace(/\/+$/, '');
+  const viewer = setup.get('viewerUrl').replace(/\/+$/, '');
+  if (viewer !== drive.viewerUrl || !drive.shortLinksChecked) checkShortLinks(viewer);
+  drive.viewerUrl = viewer;
   // Request and response bodies in share links: on unless switched off in Settings.
   drive.shareBodies = setup.saved.shareBodies !== false;
+}
+// Short share links (<player>/<id>) only once the player is known to open them; until then the
+// long form, which every player build opens. Checked again every 15 minutes while it says no.
+function checkShortLinks(viewer) {
+  drive.shortLinks = false;
+  drive.shortLinksChecked = true;
+  clearTimeout(checkShortLinks.timer);
+  if (!viewer) return;
+  playerTakesShortLinks(viewer).then((ok) => {
+    if (drive.viewerUrl !== viewer) return;
+    drive.shortLinks = ok;
+    if (!ok) checkShortLinks.timer = setTimeout(() => drive.viewerUrl === viewer && checkShortLinks(viewer), 15 * 60 * 1000).unref();
+  });
 }
 applySetup();
 const writer = new ReportWriter({ command: config.claudePath, model: config.aiModel, dataDir: config.dataDir, envApiKey: config.anthropicApiKey });
