@@ -1,5 +1,5 @@
 # Builds the public BugSnap player and publishes it on this repository's GitHub Pages.
-# Share links open it at https://<your-github-name>.github.io/<this-repo>/?id=...
+# Share links open it at https://<your-github-name>.github.io/<this-repo>/<id>
 #
 # One-time setup in your copy of this repository (the BugSnap setup page links straight here):
 #   1. Settings > Secrets and variables > Actions > Variables > New repository variable:

@@ -43,6 +43,11 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   const one = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([\w-]+)(\?|$)/.exec(url);
   if (one && method === 'GET') return files.has(one[1]) ? json(200, { id: one[1], trashed: false }) : json(404, { error: { message: 'not found' } });
+  if (one && method === 'PATCH') {
+    if (!files.has(one[1])) return json(404, { error: { message: 'not found' } });
+    Object.assign(files.get(one[1]).meta, JSON.parse(opts.body));
+    return json(200, { id: one[1] });
+  }
   if (one && method === 'DELETE') return files.delete(one[1]) ? new Response(null, { status: 204 }) : json(404, { error: { message: 'not found' } });
 
   const patch = /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\/([\w-]+)\?uploadType=media/.exec(url);
@@ -119,9 +124,15 @@ const record = { id: 'AbCdEf1234', createdAt: '2026-11-07T10:00:00Z', meta: { ti
 const events = [{ type: 'action', ts: 2, text: 'Clicks the "Buy" button' }];
 
 // 1. Reserve at start: link exists before any upload.
+// A player that can't open short links yet gets the long form.
+drive.shortLinks = false;
+const longLink = await drive.reserve({ ...record, id: 'LongLink01' });
+assert.equal(longLink.shareUrl, `https://me.github.io/bugsnap-viewer/?id=${longLink.manifestId}&v=${longLink.videoId}`);
+drive.shortLinks = true;
 const reserved = await drive.reserve(record);
 assert.ok(reserved.manifestId && reserved.videoId, 'ids reserved');
-assert.equal(reserved.shareUrl, `https://me.github.io/bugsnap-viewer/?id=${reserved.manifestId}&v=${reserved.videoId}`);
+assert.equal(reserved.shareUrl, `https://me.github.io/bugsnap-viewer/${reserved.manifestId}`);
+assert.deepEqual(files.get(reserved.manifestId).meta.properties, { v: reserved.videoId }, 'manifest knows its video (short links)');
 const placeholder = JSON.parse(files.get(reserved.manifestId).data);
 assert.equal(placeholder.status, 'processing', 'placeholder says processing');
 assert.equal(placeholder.record.meta.title, record.meta.title);

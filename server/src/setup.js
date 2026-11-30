@@ -102,16 +102,19 @@ const FIX = {
     reach: 'Check it, and that the deployment on Vercel finished.',
     missing: "Not published yet, or that isn't the player's address. Check the deployment on Vercel finished.",
     key: 'On Vercel: Settings, Environment Variables, update DRIVE_API_KEY, then Deployments, Redeploy.',
+    short: 'On Vercel: Deployments, Redeploy (the latest build adds them).',
   },
   github: {
     reach: 'Check it, and that GitHub Pages is turned on.',
     missing: 'Not published yet. Run the Player action in your GitHub copy (it takes about a minute).',
     key: 'Update the DRIVE_API_KEY variable in your GitHub copy and run the Player action again.',
+    short: 'Run the Player action in your GitHub copy again.',
   },
   other: {
     reach: 'Check it, and that the upload finished.',
     missing: "Not published yet, or that isn't the player's address. Check the upload.",
     key: 'Run npm run build:viewer again and upload the new viewer-site folder.',
+    short: 'Run npm run build:viewer again and upload the new viewer-site folder (your host must serve index.html or 404.html for unknown paths).',
   },
 };
 
@@ -119,6 +122,22 @@ const FIX = {
  * Is the player published, and does it carry this API key? Reads <player>/config.js, which the
  * player build writes. Returns { ok, message }.
  */
+/**
+ * Does this player open short links (<player>/<manifest id>)? Builds from before short links
+ * neither read the id from the path nor have a page there. Asks for a made-up id: a player page
+ * that says it reads short links (a meta tag the build adds) must come back.
+ */
+export async function playerTakesShortLinks(viewerUrl) {
+  if (!viewerUrl) return false;
+  try {
+    const res = await fetch(`${viewerUrl.replace(/\/+$/, '')}/${SHORT_LINK_PROBE}`, { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+    return /<meta name="bugsnap-links" content="short"/.test(await res.text());
+  } catch {
+    return false;
+  }
+}
+const SHORT_LINK_PROBE = '1BugSnapShortLinkCheck0000000000';
+
 export async function checkPlayer(viewerUrl, apiKey, host) {
   const fix = FIX[host] || FIX[guessHost(viewerUrl)] || FIX.other;
   if (!viewerUrl) return { ok: false, message: 'Add the player address first.' };
@@ -160,5 +179,6 @@ export async function checkPlayer(viewerUrl, apiKey, host) {
   } catch {
     /* Google unreachable: the player itself is fine */
   }
+  if (!(await playerTakesShortLinks(viewerUrl))) return { ok: true, message: `Player is live, but it can't open short links yet, so links stay long. ${fix.short}` };
   return { ok: true, message: 'Player is live.' };
 }

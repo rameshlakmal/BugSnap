@@ -6,7 +6,7 @@
 Extension ──► BugSnap on your computer ──► your Google Drive (BugSnap folder, "anyone with the link")
                                                   ▲
                                                   │ streams video + logs
-Share link opens https://<your-player>/?id=…   (your own player: Vercel, GitHub Pages or any host)
+Share link opens https://<your-player>/<id>      (your own player: Vercel, GitHub Pages or any host)
 ```
 
 Everything here is yours: your Google app, your Drive, your player. Use a personal Google account (company accounts often block apps they haven't approved).

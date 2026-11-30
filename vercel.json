@@ -4,6 +4,7 @@
   "installCommand": "echo No install needed",
   "buildCommand": "node server/scripts/build-viewer.js _site",
   "outputDirectory": "_site",
+  "rewrites": [{ "source": "/:id([A-Za-z0-9_-]{20,})", "destination": "/index.html" }],
   "headers": [
     { "source": "/config.js", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
     { "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }] }

@@ -240,14 +240,14 @@ export class Drive {
    * Resumable upload of a file on disk or a Buffer. Uploads in 8 MiB pieces and resumes
    * from what Google already has after a network or server error.
    */
-  async upload({ id, filePath, buffer, name, mimeType, parents }) {
+  async upload({ id, filePath, buffer, name, mimeType, parents, properties }) {
     // Small in-memory files (manifests) go up in one request instead of two.
-    if (buffer && buffer.length < SMALL_BYTES) return this.uploadSmall({ id, buffer, name, mimeType, parents });
+    if (buffer && buffer.length < SMALL_BYTES) return this.uploadSmall({ id, buffer, name, mimeType, parents, properties });
     const handle = filePath ? await fs.open(filePath, 'r') : null;
     try {
       const size = handle ? (await handle.stat()).size : buffer.length;
       const init = await this.request('POST', `${UPLOAD_API}?uploadType=resumable&fields=id`, {
-        body: JSON.stringify(id ? { id, name, mimeType, parents } : { name, mimeType, parents }),
+        body: JSON.stringify({ ...(id ? { id } : {}), name, mimeType, parents, ...(properties ? { properties } : {}) }),
         headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mimeType, 'X-Upload-Content-Length': String(size) },
       });
       if (!init.ok) {
@@ -299,9 +299,9 @@ export class Drive {
   }
 
   /** One-request upload (metadata + content) for files of a few MB at most. */
-  async uploadSmall({ id, buffer, name, mimeType, parents }) {
+  async uploadSmall({ id, buffer, name, mimeType, parents, properties }) {
     const boundary = `bugsnap${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
-    const meta = JSON.stringify(id ? { id, name, mimeType, parents } : { name, mimeType, parents });
+    const meta = JSON.stringify({ ...(id ? { id } : {}), name, mimeType, parents, ...(properties ? { properties } : {}) });
     const CRLF = '\r\n';
     const head = [`--${boundary}`, 'Content-Type: application/json; charset=UTF-8', '', meta, `--${boundary}`, `Content-Type: ${mimeType}`, '', ''].join(CRLF);
     const body = Buffer.concat([Buffer.from(head), buffer, Buffer.from(`${CRLF}--${boundary}--`)]);
@@ -376,9 +376,24 @@ export class Drive {
     return ids;
   }
 
+  /**
+   * Short link: just the manifest's id after the player's address. The video's id is kept on the
+   * manifest file itself (properties.v), so the player can start the video without it in the link.
+   * Older links (?id=…&v=…) keep working.
+   */
   shareUrlFor(manifestId, videoId) {
     if (!this.viewerUrl) return `https://drive.google.com/file/d/${videoId}/view`;
-    return `${this.viewerUrl}/?id=${encodeURIComponent(manifestId)}&v=${encodeURIComponent(videoId)}`;
+    // shortLinks: the server checked that this player opens /<id> (an older build doesn't).
+    if (!this.shortLinks) return `${this.viewerUrl}/?id=${encodeURIComponent(manifestId)}&v=${encodeURIComponent(videoId)}`;
+    return `${this.viewerUrl}/${encodeURIComponent(manifestId)}`;
+  }
+
+  /** Tell the manifest file which video it belongs to (read by the player for short links). */
+  async setVideoProperty(manifestId, videoId) {
+    await this.json('PATCH', `${API}/files/${manifestId}?fields=id`, {
+      body: JSON.stringify({ properties: { v: videoId } }),
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    });
   }
 
   /**
@@ -396,7 +411,7 @@ export class Drive {
       record: { id: record.id, createdAt: record.createdAt, meta: { title: record.meta?.title, reporter: record.meta?.reporter } },
       video: { id: videoId },
     };
-    await this.upload({ id: manifestId, buffer: Buffer.from(JSON.stringify(placeholder)), name: fileName(record.meta?.title, record.id, 'json'), mimeType: 'application/json', parents });
+    await this.upload({ id: manifestId, buffer: Buffer.from(JSON.stringify(placeholder)), name: fileName(record.meta?.title, record.id, 'json'), mimeType: 'application/json', parents, properties: { v: videoId } });
     await this.shareWithAnyone(manifestId);
     return { manifestId, videoId, folderId: parents[0], shareUrl: this.shareUrlFor(manifestId, videoId) };
   }
@@ -488,20 +503,24 @@ export class Drive {
       if (manifestId) {
         try {
           await this.replaceContent(manifestId, manifest, 'application/json');
+          // The video had to go up under a new id: point the short link at it.
+          if (videoId !== reserved?.videoId) await this.setVideoProperty(manifestId, videoId);
           return;
         } catch (err) {
           if (!missing(err)) throw err;
         }
       }
-      manifestId = await this.upload({ id: manifestId, buffer: manifest, name: fileName(title, record.id, 'json'), mimeType: 'application/json', parents });
+      manifestId = await this.upload({ id: manifestId, buffer: manifest, name: fileName(title, record.id, 'json'), mimeType: 'application/json', parents, properties: { v: videoId } });
       await share(manifestId);
     };
     await Promise.all([share(videoId), putManifest()]);
+    // A link already handed out stays the same (older recordings keep their long link).
+    const sameLink = reserved?.shareUrl && reserved.manifestId === manifestId && reserved.videoId === videoId;
     return {
       manifestId,
       videoId,
       folderId: parents[0],
-      shareUrl: this.shareUrlFor(manifestId, videoId),
+      shareUrl: sameLink ? reserved.shareUrl : this.shareUrlFor(manifestId, videoId),
       uploadedAt: new Date().toISOString(),
     };
   }

@@ -3,7 +3,7 @@
 //
 // Two sources:
 //  - local server: /r/<id>, data from /api/recordings/<id> (review screen, editing, upload status)
-//  - public player (Vercel, GitHub Pages or any host, built by scripts/build-viewer.js): ?id=<manifest>&v=<video>,
+//  - public player (Vercel, GitHub Pages or any host, built by scripts/build-viewer.js): /<manifest> (or ?id=<manifest>&v=<video>),
 //    data and video streamed straight from Google Drive with a browser API key.
 
 const $ = (id) => document.getElementById(id);
@@ -17,8 +17,12 @@ const embedded = Boolean(embedMode);
 const embedGh = embedMode === 'github';
 const tellParent = (msg) => embedded && window.parent.postMessage({ source: 'bugsnap-embed', ...msg }, '*');
 const driveMode = Boolean(CONFIG.driveApiKey);
-const id = driveMode ? params.get('id') || '' : location.pathname.split('/').filter(Boolean).pop();
-const videoParam = params.get('v') || '';
+const lastSegment = location.pathname.split('/').filter(Boolean).pop() || '';
+// Share player links: short (/<manifest id>) or the older ?id=…&v=… form.
+// Only a Drive-id-like segment counts, so a GitHub Pages folder name isn't read as an id.
+const id = driveMode ? params.get('id') || (/^[\w-]{25,}$/.test(lastSegment) ? lastSegment : '') : lastSegment;
+let videoParam = params.get('v') || '';
+let videoIdReady = null; // short links: the video's id, being looked up
 const driveMedia = (fileId) =>
   `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(CONFIG.driveApiKey)}`;
 const drivePreview = (fileId) => `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
@@ -140,6 +144,24 @@ const withTime = (url, sec) => `${url}${url.includes('?') ? '&' : '?'}t=${Math.f
 
 // ---------------------------------------------------------------- load
 
+/**
+ * Short links carry only the manifest's id; the video's id is a property on that file. index.html
+ * starts that small request before any script loads (see build-viewer.js).
+ */
+async function videoIdOf() {
+  if (videoParam || !driveMode || !id) return videoParam;
+  const early = globalThis.__bugsnapVideoId;
+  globalThis.__bugsnapVideoId = null;
+  const v = early
+    ? await early
+    : await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=properties&key=${encodeURIComponent(CONFIG.driveApiKey)}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((f) => f?.properties?.v || '')
+        .catch(() => '');
+  if (v && !videoParam) videoParam = v;
+  return videoParam;
+}
+
 /** light: status, links and details only, without the (possibly ~1 MB) logs. */
 /** Share player: the details could not be read. Is that because the link was turned off? */
 async function linkTakenBack() {
@@ -195,6 +217,7 @@ async function load() {
     // The video id is in the link, so streaming starts while the logs load.
     // The built page may have started it already (setting src again would restart the download).
     if (videoParam && !video.getAttribute('src')) video.src = driveMedia(videoParam);
+    else if (!videoParam) videoIdReady = videoIdOf().then((v) => (v && !video.getAttribute('src') && (video.src = driveMedia(v)), v));
   }
   if (embedded) document.documentElement.classList.add('embed', `embed-${embedMode}`);
   rec = await fetchRecording().catch(() => null);
@@ -211,7 +234,7 @@ async function load() {
   }
   if (!rec) {
     hideBoot();
-    if (driveMode && videoParam) return useDriveFallback('Recording details could not be loaded, so steps and logs are not shown. The video plays in Google Drive’s player.');
+    if (driveMode && (videoParam || (await videoIdReady))) return useDriveFallback('Recording details could not be loaded, so steps and logs are not shown. The video plays in Google Drive’s player.');
     document.querySelector('.topbar').hidden = true;
     $('layout').hidden = true;
     $('notfound').hidden = false;
