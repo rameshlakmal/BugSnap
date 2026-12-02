@@ -2226,7 +2226,6 @@ async function loadRepoMeta(repo) {
 let ghBodyEdited = false;
 let ghAiFilled = false; // written with AI since the form opened
 let ghKindPicked = false; // Bug / Suggestion chosen by hand since the form opened
-let ghAiLabel = 'Claude';
 
 /** "# Title\n\nbody" -> title field + description field. */
 function fillGhFromMarkdown(md, fallbackTitle) {
@@ -2290,7 +2289,7 @@ async function writeGhWithClaude() {
     if (link && !$('ghBody').value.includes(link)) $('ghBody').value += `\n\n**${isShot() ? 'Screenshot' : 'Recording'}:** ${link}`;
     ghBodyEdited = false;
     ghAiFilled = true;
-    hint.textContent = `Written by ${ghAiLabel}`;
+    hint.textContent = '';
     // Match the label to the report type when the repo has one.
     if (ghState.meta) {
       const wanted = kind === 'suggestion' ? /enhancement|suggestion|feature/i : /^bug$/i;
@@ -2382,7 +2381,6 @@ async function openGitHub({ inline = false } = {}) {
     fetch('/api/ai')
       .then((r) => r.json())
       .then((s) => {
-        ghAiLabel = s?.label ? s.label.split(' · ')[0] : 'Claude';
         if (s && s.available === false) {
           $('ghWrite').disabled = true;
           $('ghAiHint').className = 'ai-hint bad';
@@ -3007,7 +3005,7 @@ async function tlWrite() {
     $('tTitle').value = draft.title || '';
     $('tBody').value = draft.body || '';
     tl.bodyEdited = tl.titleEdited = false;
-    hint.textContent = 'Written for you. Edit anything before sending.';
+    hint.textContent = '';
   } catch (err) {
     hint.className = 'ai-hint bad';
     hint.textContent = err.message;
