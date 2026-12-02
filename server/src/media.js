@@ -1,17 +1,29 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 
+// A broken or hostile file must not keep ffmpeg busy forever.
+const RUN_LIMIT_MS = 20 * 60 * 1000;
+
 function run(cmd, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let stderr = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), RUN_LIMIT_MS);
     child.stderr.on('data', (d) => {
       stderr = (stderr + d).slice(-4000);
     });
-    child.on('error', reject);
-    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}: ${stderr}`))));
+    child.on('error', (err) => (clearTimeout(timer), reject(err)));
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(signal ? `${cmd} took too long and was stopped` : `${cmd} exited ${code}: ${stderr}`));
+    });
   });
 }
+
+// Recordings are always WebM: say so, so ffmpeg never guesses another format (playlists and
+// other formats that can point at further files) from what is inside an uploaded file.
+const WEBM_IN = ['-f', 'matroska'];
 
 let ffmpegAvailable;
 export async function hasFfmpeg(ffmpegPath) {
@@ -47,7 +59,7 @@ export async function makeImagePoster({ ffmpegPath, imagePath, posterPath }) {
 export async function extractFrame({ ffmpegPath, videoPath, at, outPath }) {
   if (!(await hasFfmpeg(ffmpegPath))) throw Object.assign(new Error('Capturing frames from a share link needs ffmpeg on the server.'), { status: 501 });
   // -ss before -i seeks fast and, since frames are decoded, still lands on the exact moment.
-  await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, at).toFixed(3), '-i', videoPath, '-frames:v', '1', '-update', '1', outPath]);
+  await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, at).toFixed(3), ...WEBM_IN, '-i', videoPath, '-frames:v', '1', '-update', '1', outPath]);
   const png = await fs.readFile(outPath);
   if (png.length < 24 || png[0] !== 0x89 || png[1] !== 0x50) throw new Error('ffmpeg did not produce an image at that moment.');
   // Width and height sit in the PNG's first chunk (IHDR).
@@ -62,12 +74,12 @@ export async function trimVideo({ ffmpegPath, inPath, outPath, posterPath, start
   if (!(await hasFfmpeg(ffmpegPath))) throw Object.assign(new Error('Trimming needs ffmpeg on the server.'), { status: 501 });
   await run(ffmpegPath, [
     '-hide_banner', '-loglevel', 'error', '-y',
-    '-i', inPath, '-ss', start.toFixed(3), '-to', end.toFixed(3),
+    ...WEBM_IN, '-i', inPath, '-ss', start.toFixed(3), '-to', end.toFixed(3),
     '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-crf', '32', '-b:v', '0',
     '-c:a', 'libopus', '-b:a', '96k',
     '-cues_to_front', '1', outPath,
   ]);
-  await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', '0.3', '-i', outPath, '-frames:v', '1', '-vf', 'scale=640:-2', posterPath]).catch(() => {});
+  await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', '0.3', ...WEBM_IN, '-i', outPath, '-frames:v', '1', '-vf', 'scale=640:-2', posterPath]).catch(() => {});
 }
 
 export async function processVideo({ ffmpegPath, rawPath, outPath, posterPath }) {
@@ -77,12 +89,12 @@ export async function processVideo({ ffmpegPath, rawPath, outPath, posterPath })
   }
   // Cues (the seek index) at the front: players can start and seek without first reading
   // the end of the file, which saves a round trip when streaming from Drive.
-  await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', rawPath, '-c', 'copy', '-cues_to_front', '1', outPath]);
+  await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...WEBM_IN, '-i', rawPath, '-c', 'copy', '-cues_to_front', '1', outPath]);
   let poster = false;
   try {
     await run(ffmpegPath, [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-ss', '0.5', '-i', outPath, '-frames:v', '1', '-vf', 'scale=640:-2', posterPath,
+      '-ss', '0.5', ...WEBM_IN, '-i', outPath, '-frames:v', '1', '-vf', 'scale=640:-2', posterPath,
     ]);
     poster = true;
   } catch {

@@ -176,7 +176,10 @@
   function isSecretInput(el) {
     if (!(el instanceof HTMLInputElement)) return false;
     const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
-    return el.type === 'password' || ac.startsWith('cc-') || ac === 'one-time-code' || ac.includes('password');
+    if (el.type === 'password' || ac.startsWith('cc-') || ac === 'one-time-code' || ac.includes('password')) return true;
+    // Fields named like secrets or payment details, even without the right autocomplete hint.
+    const hint = `${el.name} ${el.id} ${el.getAttribute('aria-label') || ''} ${el.placeholder || ''}`;
+    return /passw|secret|token|api.?key|otp|one.?time|verification.?code|pin\b|cvv|cvc|card.?num|cc.?num|iban|ssn|social.?security|tax.?id/i.test(hint);
   }
 
   // innerText respects CSS (hidden text is skipped); textContent is the fallback.

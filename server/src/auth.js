@@ -76,7 +76,8 @@ export class Auth {
     const hash = await scrypt(password, salt);
     let user = this.find(clean);
     if (!user) {
-      user = { name: clean, key: Auth.newKey(), createdAt: new Date().toISOString() };
+      // The first person added runs the server (settings, connected accounts); others just use it.
+      user = { name: clean, key: Auth.newKey(), createdAt: new Date().toISOString(), admin: this.users.length === 0 };
       this.users.push(user);
     }
     user.salt = b64url(salt);
@@ -84,6 +85,22 @@ export class Auth {
     user.passwordSetAt = new Date().toISOString();
     await this.persist();
     return user.key;
+  }
+
+  /** Who may change the server's settings and connected accounts. */
+  isAdmin(user) {
+    if (!user || !this.users.includes(user)) return false;
+    // users.json from before roles existed: the first person added is the admin.
+    if (!this.users.some((u) => typeof u.admin === 'boolean')) return user === this.users[0];
+    return user.admin === true;
+  }
+
+  async setAdmin(name, admin) {
+    const user = this.find(name);
+    if (!user) throw new Error(`No user called ${name}`);
+    if (!this.users.some((u) => typeof u.admin === 'boolean')) this.users.forEach((u, i) => (u.admin = i === 0));
+    user.admin = admin;
+    await this.persist();
   }
 
   async newKeyFor(name) {
@@ -123,7 +140,7 @@ export class Auth {
 
   sessionValue(user) {
     const body = `${b64url(user.name)}.${Date.now() + SESSION_DAYS * 864e5}`;
-    return `${body}.${this.sign(body)}`;
+    return `${body}.${this.sign(`${body}.${user.passwordSetAt || ''}`)}`;
   }
 
   userForCookie(header) {
@@ -133,8 +150,11 @@ export class Auth {
       ?.slice(COOKIE.length + 1);
     if (!raw) return null;
     const [name, exp, sig] = raw.split('.');
-    if (!name || !exp || !sig || !safeEqual(sig, this.sign(`${name}.${exp}`)) || Number(exp) < Date.now()) return null;
-    return this.find(Buffer.from(name, 'base64url').toString()) || null;
+    if (!name || !exp || !sig || Number(exp) < Date.now()) return null;
+    const user = this.find(Buffer.from(name, 'base64url').toString());
+    // Signed with the time the password was set: a new password signs everyone out.
+    if (!user || !safeEqual(sig, this.sign(`${name}.${exp}.${user.passwordSetAt || ''}`))) return null;
+    return user;
   }
 
   cookie(value, secure, maxAgeDays = SESSION_DAYS) {

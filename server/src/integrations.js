@@ -369,14 +369,15 @@ export class Integrations {
   }
 
   tool(name) {
-    const t = TOOLS[name];
+    // Own keys only: "__proto__" or "constructor" must not reach the object's internals.
+    const t = Object.hasOwn(TOOLS, name) ? TOOLS[name] : null;
     if (!t) throw fail('Unknown tool', 404);
     return t;
   }
 
   cfg(name) {
     this.tool(name);
-    const c = this.saved[name];
+    const c = Object.hasOwn(this.saved, name) ? this.saved[name] : null;
     if (!c) throw fail(`${TOOLS[name].name} is not connected. Connect it in BugSnap Settings.`, 409);
     return c;
   }

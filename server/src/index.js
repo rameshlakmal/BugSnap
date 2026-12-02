@@ -1,3 +1,4 @@
+import { redactEvents, redactMeta } from './redact.js';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
@@ -14,7 +15,7 @@ import { Auth } from './auth.js';
 import { SetupStore, guessPlayerUrl, checkPlayer, playerTakesShortLinks } from './setup.js';
 import { Integrations } from './integrations.js';
 
-const storage = new LocalStorage(config.dataDir);
+const storage = new LocalStorage(config.dataDir, { maxRecordingBytes: config.maxRecordingBytes });
 await storage.init();
 const drive = new Drive({ ...config.google, dataDir: config.dataDir, port: config.port, viewerUrl: config.viewerUrl });
 await drive.load();
@@ -32,7 +33,8 @@ function applySetup() {
   if (viewer !== drive.viewerUrl || !drive.shortLinksChecked) checkShortLinks(viewer);
   drive.viewerUrl = viewer;
   // Request and response bodies in share links: on unless switched off in Settings.
-  drive.shareBodies = setup.saved.shareBodies !== false;
+  // Request and response bodies stay out of share links unless you turn them on in Settings.
+  drive.shareBodies = setup.saved.shareBodies === true;
 }
 // Short share links (<player>/<id>) only once the player is known to open them; until then the
 // long form, which every player build opens. Checked again every 15 minutes while it says no.
@@ -200,6 +202,17 @@ function localOnly(req, res, next) {
   res.status(403).json({ error: 'Only available on the computer running the server' });
 }
 
+// Server-wide settings and connected accounts (Google Drive, AI keys, GitHub, Jira…): on a hosted
+// server only an admin may change them (the first person added; npm run user admin <name>).
+function adminOnly(req, res, next) {
+  if (req.user) {
+    const legacySoleUser = req.user.name === 'upload-token' && !auth.users.length;
+    if (legacySoleUser || auth.isAdmin(req.user)) return next();
+    return res.status(403).json({ error: 'Only an admin can change this. Ask the person who runs this BugSnap server.' });
+  }
+  return localOnly(req, res, next);
+}
+
 /** Edits and deletes: this computer, or anyone with the upload token. */
 function localOrToken(req, res, next) {
   if (req.user) return next();
@@ -225,7 +238,7 @@ const viewerUrl = (id) => `${config.publicBaseUrl}/r/${id}`;
 function sanitizeMeta(meta) {
   if (!meta || typeof meta !== 'object') return {};
   const json = JSON.stringify(meta);
-  return json.length > 200_000 ? {} : JSON.parse(json);
+  return json.length > 200_000 ? {} : redactMeta(JSON.parse(json));
 }
 
 // ---------------------------------------------------------------- folders (projects)
@@ -360,7 +373,7 @@ app.post('/api/recordings/:id/finalize', requireUploadToken, express.json({ limi
     const { id } = req.params;
     const body = req.body || {};
     await storage.finalize(id, {
-      events: Array.isArray(body.events) ? body.events : [],
+      events: redactEvents(Array.isArray(body.events) ? body.events : []),
       pauses: Array.isArray(body.pauses)
         ? body.pauses.filter((p) => Number.isFinite(p?.start) && Number.isFinite(p?.end) && p.end >= p.start).map((p) => ({ start: p.start, end: p.end }))
         : [],
@@ -691,7 +704,7 @@ async function withPublicLink(record) {
 }
 const linkOf = (record) => record.drive?.shareUrl || viewerUrl(record.id);
 
-app.get('/auth/google', localOnly, (req, res, next) => {
+app.get('/auth/google', adminOnly, (req, res, next) => {
   try {
     res.redirect(drive.authUrl());
   } catch (err) {
@@ -699,7 +712,7 @@ app.get('/auth/google', localOnly, (req, res, next) => {
   }
 });
 
-app.get('/auth/google/callback', localOnly, async (req, res) => {
+app.get('/auth/google/callback', adminOnly, async (req, res) => {
   try {
     await drive.handleCallback({ code: req.query.code, state: req.query.state, error: req.query.error });
     res.redirect(`${config.publicBaseUrl}/${setup.saved.finished ? 'settings' : 'setup'}?connected=1`);
@@ -710,11 +723,11 @@ app.get('/auth/google/callback', localOnly, async (req, res) => {
 
 // ---------------------------------------------------------------- setup page
 
-app.get('/api/setup', localOnly, async (req, res) => {
+app.get('/api/setup', adminOnly, async (req, res) => {
   res.json({ ...setup.status(), drive: drive.status(), guess: await guessPlayerUrl(), port: config.port });
 });
 
-app.put('/api/setup', localOnly, express.json({ limit: '16kb' }), async (req, res, next) => {
+app.put('/api/setup', adminOnly, express.json({ limit: '16kb' }), async (req, res, next) => {
   try {
     const before = { id: setup.get('googleClientId'), storage: setup.saved.storage };
     const patch = { ...req.body };
@@ -731,16 +744,16 @@ app.put('/api/setup', localOnly, express.json({ limit: '16kb' }), async (req, re
   }
 });
 
-app.post('/api/setup/check-player', localOnly, async (req, res) => {
+app.post('/api/setup/check-player', adminOnly, async (req, res) => {
   res.json(await checkPlayer(setup.get('viewerUrl'), setup.get('driveApiKey'), setup.get('playerHost')));
 });
 
-app.get('/setup', localOnly, (req, res) => res.sendFile(path.join(config.publicDir, 'setup.html')));
+app.get('/setup', adminOnly, (req, res) => res.sendFile(path.join(config.publicDir, 'setup.html')));
 
 app.get('/api/drive', localOnly, (req, res) => res.json({ ...drive.status(), shareBodies: drive.shareBodies }));
 
 // Settings for share links. Changing one updates the links already shared (in the background).
-app.post('/api/drive/prefs', localOnly, express.json({ limit: '4kb' }), async (req, res, next) => {
+app.post('/api/drive/prefs', adminOnly, express.json({ limit: '4kb' }), async (req, res, next) => {
   try {
     if (typeof req.body?.shareBodies === 'boolean' && req.body.shareBodies !== drive.shareBodies) {
       await setup.update({ shareBodies: req.body.shareBodies });
@@ -778,7 +791,7 @@ app.post('/api/recordings/:id/sharing', localOnly, express.json({ limit: '4kb' }
   }
 });
 
-app.post('/api/drive/disconnect', localOnly, async (req, res, next) => {
+app.post('/api/drive/disconnect', adminOnly, async (req, res, next) => {
   try {
     await drive.disconnect();
     res.json(drive.status());
@@ -822,7 +835,7 @@ app.post('/api/recordings/:id/share', localOrToken, async (req, res, next) => {
 app.get('/api/ai', localOnly, async (req, res) => res.json(await writer.status()));
 
 // Choose the provider (Claude Code or API key), the API model, and save or clear the key.
-app.put('/api/ai', localOnly, express.json({ limit: '16kb' }), async (req, res, next) => {
+app.put('/api/ai', adminOnly, express.json({ limit: '16kb' }), async (req, res, next) => {
   try {
     const b = req.body || {};
     // Older clients sent { provider: 'api', apiKey, apiModel } for Anthropic.
@@ -898,7 +911,7 @@ app.put('/api/recordings/:id/report', localOrToken, express.json({ limit: '128kb
 
 app.get('/api/github', localOnly, (req, res) => res.json(github.status()));
 
-app.put('/api/github', localOnly, express.json({ limit: '8kb' }), async (req, res, next) => {
+app.put('/api/github', adminOnly, express.json({ limit: '8kb' }), async (req, res, next) => {
   try {
     if (typeof req.body?.token === 'string') await github.setToken(req.body.token);
     if (typeof req.body?.defaultRepo === 'string') await github.setDefaultRepo(req.body.defaultRepo);
@@ -986,7 +999,7 @@ app.post('/api/recordings/:id/github', localOrToken, express.json({ limit: '128k
 
 app.get('/api/integrations', localOrToken, (req, res) => res.json(integrations.status()));
 
-app.put('/api/integrations/:tool', localOnly, express.json({ limit: '16kb' }), async (req, res, next) => {
+app.put('/api/integrations/:tool', adminOnly, express.json({ limit: '16kb' }), async (req, res, next) => {
   try {
     const { defaults, ...creds } = req.body || {};
     const status = Object.keys(creds).length ? await integrations.connect(req.params.tool, creds) : integrations.status()[req.params.tool];
@@ -997,7 +1010,7 @@ app.put('/api/integrations/:tool', localOnly, express.json({ limit: '16kb' }), a
   }
 });
 
-app.delete('/api/integrations/:tool', localOnly, async (req, res, next) => {
+app.delete('/api/integrations/:tool', adminOnly, async (req, res, next) => {
   try {
     await integrations.disconnect(req.params.tool);
     res.json(integrations.status()[req.params.tool]);
@@ -1082,7 +1095,7 @@ app.post('/api/recordings/:id/send/:tool', localOrToken, express.json({ limit: '
 });
 
 // Upload every ready recording that is not on Drive yet.
-app.post('/api/drive/upload-all', localOnly, async (req, res, next) => {
+app.post('/api/drive/upload-all', adminOnly, async (req, res, next) => {
   try {
     if (!drive.connected) return res.status(409).json({ error: 'Google Drive is not connected' });
     const list = await storage.list();
@@ -1378,7 +1391,9 @@ app.use(express.static(config.publicDir, {
 app.use((err, req, res, _next) => {
   const status = err.status || err.statusCode || 500;
   if (status >= 500) console.error(err);
-  res.status(status).json({ error: err.message, ...(err.details || {}) });
+  // File system errors name paths on this computer (and your user name): keep those in the log.
+  const system = status >= 500 && typeof err.code === 'string' && /^E[A-Z]+$/.test(err.code);
+  res.status(status).json({ error: system ? 'Something went wrong on the server. The details are in its log.' : err.message, ...(err.details || {}) });
 });
 
 // Uploads with no activity for 6 hours were abandoned (crash, closed window).
@@ -1399,10 +1414,17 @@ if (drive.connected) {
     .catch(() => {});
 }
 
+// Open to other machines without sign-in, anyone on the network could read, change and delete
+// every recording and use your connected accounts. Don't start like that.
+if (!loopbackBind && !auth.enabled) {
+  console.error(`BugSnap refuses to listen on ${config.host} without sign-in: anyone on the network could use it.`);
+  console.error('Turn sign-in on: set REQUIRE_LOGIN=1 in server/.env and add a user (npm run user add <name>). Or remove HOST to keep it on this computer.');
+  process.exit(1);
+}
+
 const server = app.listen(config.port, config.host, () => {
   console.log(`BugSnap server on ${config.publicBaseUrl} (data: ${config.dataDir})`);
   if (auth.enabled) console.log(auth.users.length ? `Sign-in: on (${auth.users.length} user${auth.users.length === 1 ? '' : 's'})` : 'Sign-in: on, but no users yet. Add one: npm run user add <name>');
-  else if (config.host !== '127.0.0.1') console.warn('Sign-in is off and the server accepts other machines. Set REQUIRE_LOGIN=1 and add users: npm run user add <name>');
   const d = drive.status();
   if (!d.configured) console.log(`Google Drive: not set up, recordings stay on this computer. Set it up at ${config.publicBaseUrl}/setup`);
   else if (!d.connected) console.log("Google Drive: not connected. Connect it in BugSnap Settings (click the extension icon, then the gear).");

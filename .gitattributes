@@ -3,6 +3,5 @@
 
 # Left out of release downloads (git archive)
 .github/ export-ignore
-reference/ export-ignore
 server/test/ export-ignore
 .gitattributes export-ignore

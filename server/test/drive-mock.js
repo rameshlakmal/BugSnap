@@ -195,13 +195,15 @@ files.delete(shotIds.videoId);
 await drive.publish({ record: shot, events: [], videoPath: shotPng, posterPath: null, reserved: shotIds });
 assert.equal(String(files.get(shotIds.videoId).data), 'png-v2', 'missing screenshot uploaded again');
 
-// 7. Share links leave out private details; bodies only when the setting allows.
+// 7. Share links leave out private details; bodies only when the setting allows (off by default).
+assert.equal(new Drive({ dataDir: dir }).shareBodies, false, 'bodies stay out of share links by default');
+drive.shareBodies = true;
 const withPrivate = { ...record, id: 'Priv123456', github: [{ number: 9, repo: 'me/secret-repo' }], folderId: 'fold1' };
 const netEvents = [{ type: 'network', ts: 3, url: 'https://api.example/users', requestBody: '{"q":1}', responseBody: '[{"email":"a@b.c"}]' }];
 let m = await drive.buildManifest({ record: withPrivate, events: netEvents, videoId: 'v1', posterPath: null });
 assert.equal(m.record.github, undefined, 'GitHub issues not in share links');
 assert.equal(m.record.folderId, undefined, 'folder not in share links');
-assert.equal(m.events[0].responseBody, '[{"email":"a@b.c"}]', 'bodies kept by default');
+assert.equal(m.events[0].responseBody, '[{"email":"a@b.c"}]', 'bodies kept when switched on');
 assert.equal(m.bodiesHidden, undefined);
 drive.shareBodies = false;
 m = await drive.buildManifest({ record: withPrivate, events: netEvents, videoId: 'v1', posterPath: null });

@@ -5,6 +5,8 @@
 //   npm run user key <name>       make a new access key (the old one stops working)
 //   npm run user list             who has access
 //   npm run user remove <name>    take access away
+//   npm run user admin <name>     let them change the server's settings (the first person added already can)
+//   npm run user member <name>    take that away again
 //
 // Restart the server after changes (sudo systemctl restart bugsnap).
 import readline from 'node:readline';
@@ -56,11 +58,14 @@ try {
   } else if (cmd === 'remove') {
     await auth.remove(name);
     console.log(`${name} can no longer use BugSnap.`);
+  } else if (cmd === 'admin' || cmd === 'member') {
+    await auth.setAdmin(name, cmd === 'admin');
+    console.log(cmd === 'admin' ? `${name} can now change the server's settings.` : `${name} can use BugSnap but not change its settings.`);
   } else if (cmd === 'list') {
     if (!auth.users.length) console.log('No users yet. Add one: npm run user add <name>');
-    for (const u of auth.users) console.log(`${u.name}  (added ${u.createdAt.slice(0, 10)})`);
+    for (const u of auth.users) console.log(`${u.name}${auth.isAdmin(u) ? '  [admin]' : ''}  (added ${u.createdAt.slice(0, 10)})`);
   } else {
-    console.log('Usage: npm run user add|password|key|remove <name>, or npm run user list');
+    console.log('Usage: npm run user add|password|key|remove|admin|member <name>, or npm run user list');
     process.exit(1);
   }
   if (cmd !== 'list') console.log('Restart the server to apply: sudo systemctl restart bugsnap');

@@ -60,8 +60,13 @@ sudo -u bugsnap npm run user add jane          # asks for a password, prints an 
 sudo systemctl restart bugsnap
 ```
 
-Other commands: `npm run user list`, `npm run user password <name>`, `npm run user key <name>`
-(new access key), `npm run user remove <name>`.
+Other commands: `npm run user list`, `npm run user password <name>` (also signs them out
+everywhere), `npm run user key <name>` (new access key), `npm run user remove <name>`.
+
+**Admins.** The first person you add is the admin: only admins change the server's settings and
+connected accounts (Google Drive, AI keys, GitHub, Jira…). Everyone else records, shares and files
+issues with them. `npm run user admin <name>` makes someone an admin, `npm run user member <name>`
+takes it away. Everyone signed in sees the team's recordings.
 
 ## 6. Point the extension at it
 

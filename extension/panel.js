@@ -34,7 +34,10 @@
   const wrap = document.createElement('div');
   wrap.className = 'wrap';
   const frame = document.createElement('iframe');
-  frame.src = chrome.runtime.getURL('popup.html?panel=1');
+  // BugSnap's own frames carry this session's key; see lib/frame-guard.js.
+  chrome.storage.session.get('frameKey').then(({ frameKey }) => {
+    frame.src = chrome.runtime.getURL(`popup.html?panel=1&k=${encodeURIComponent(frameKey || '')}`);
+  });
   frame.title = 'BugSnap';
   frame.allow = 'clipboard-write';
   frame.setAttribute('scrolling', 'no'); // the page sizes the frame to its content

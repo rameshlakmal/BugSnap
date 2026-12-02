@@ -2,6 +2,7 @@
   "name": "bugsnap-server",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "description": "Upload, storage, short links and viewer for BugSnap",
   "type": "module",
   "main": "src/index.js",

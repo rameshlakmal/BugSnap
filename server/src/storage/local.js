@@ -30,9 +30,10 @@ export class NotFoundError extends Error {
  *   <dataDir>/google-drive.json  Drive sign-in (refresh token) and folder id
  */
 export class LocalStorage {
-  constructor(dataDir) {
+  constructor(dataDir, { maxRecordingBytes = 2 * 1024 ** 3 } = {}) {
     this.dataDir = dataDir;
     this.locks = new Map();
+    this.maxRecordingBytes = maxRecordingBytes;
   }
 
   async init() {
@@ -144,6 +145,13 @@ export class LocalStorage {
       }
       if (index !== record.chunks) {
         throw new ConflictError('Chunk out of order', { expected: record.chunks, got: index });
+      }
+      // Recordings are WebM (they start with the EBML signature), and have a size limit.
+      if (index === 0 && !(buffer.length >= 4 && buffer.readUInt32BE(0) === 0x1a45dfa3)) {
+        throw Object.assign(new Error('Not a WebM recording'), { status: 415 });
+      }
+      if (record.bytes + buffer.length > this.maxRecordingBytes) {
+        throw Object.assign(new Error(`Recording is larger than the limit (${Math.round(this.maxRecordingBytes / 2 ** 20)} MB)`), { status: 413 });
       }
       await new Promise((resolve, reject) => {
         const ws = createWriteStream(this.file(id, 'video.raw.webm'), { flags: 'a' });

@@ -208,14 +208,15 @@
   };
   const onBar = (e) => root.elementFromPoint(e.clientX, e.clientY)?.closest('.bar');
 
+  // The page can send fake events (dispatchEvent) to press our buttons: only real input counts.
   function onPointerDown(e) {
-    if (!ours(e)) return;
+    if (!e.isTrusted || !ours(e)) return;
     swallow(e); // no focus change, no "click outside", no text selection
     if (e.button !== 0 || onBar(e)) return;
     start = { x: e.clientX, y: e.clientY };
   }
   function onPointerMove(e) {
-    if (!start) return;
+    if (!e.isTrusted || !start) return;
     swallow(e);
     const x = Math.max(0, Math.min(start.x, e.clientX));
     const y = Math.max(0, Math.min(start.y, e.clientY));
@@ -228,7 +229,7 @@
     size.textContent = `${Math.round(w)} × ${Math.round(h)}`;
   }
   function onPointerUp(e) {
-    if (!ours(e) && !start) return;
+    if (!e.isTrusted || (!ours(e) && !start)) return;
     swallow(e);
     const r = rect;
     const dragging = !!start;
@@ -238,7 +239,7 @@
     if (r && r.w >= 8 && r.h >= 8) take(r);
   }
   function onClick(e) {
-    if (!ours(e)) return;
+    if (!e.isTrusted || !ours(e)) return;
     swallow(e);
     const b = root.elementFromPoint(e.clientX, e.clientY)?.closest('button');
     if (b && !b.disabled) act(b.dataset.act);
@@ -249,6 +250,7 @@
     if (ours(e) || e.relatedTarget === host) swallow(e);
   };
   function onKey(e) {
+    if (!e.isTrusted) return;
     const k = e.key;
     if (k === 'Escape') cancel();
     else if (k === 'Enter') whole();

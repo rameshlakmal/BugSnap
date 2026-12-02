@@ -145,17 +145,17 @@ Your API keys and tokens stay on the server, in `server/data`. They are never se
 
 > **New laptop?** Follow the full step-by-step guide: **[INSTALL.md](INSTALL.md)** (with fixes for common problems).
 
-BugSnap is a template: you make your own copy and fill it with your own Google app, player and tokens. Nothing is shared with anyone else, including whoever made the template.
+You run your own BugSnap with your own Google app, player and tokens. Nothing is shared with anyone else, including the people who make BugSnap.
 
-**You need:** Windows 10 or 11, Chrome, Brave or Edge, a GitHub account, and a Google account if you want share links.
+**You need:** Windows 10/11, macOS or Linux; Chrome, Brave or Edge; and a Google account if you want share links.
 
-**1. Make your copy**
+**1. Download it**
 
-On GitHub, click **Use this template → Create a new repository**. Private works if you host the player on Vercel; GitHub Pages needs it public. Your recordings are never stored in it. Then download your copy to your computer (**Code → Download ZIP**, or `git clone`).
+Get **`bugsnap-<version>.zip`** from the [latest release](../../releases/latest) and extract it somewhere permanent. (To host your share player on Vercel or GitHub Pages, make your own copy with **Use this template** instead and download that: those hosts build from a repository.)
 
-**2. Run `setup.cmd`**
+**2. Run setup**
 
-Double-click `setup.cmd` in the folder. It installs Node.js and ffmpeg if they are missing, starts BugSnap in the background every time you log in, and opens the setup page. Run it again any time after an update.
+Windows: double-click **`setup.cmd`**. macOS and Linux: run **`./setup.sh`** in the folder. It installs Node.js and ffmpeg if they are missing, starts BugSnap in the background every time you log in, and opens the setup page. Run it again any time after an update.
 
 **3. Follow the setup page**
 
@@ -184,12 +184,13 @@ In the extension's Settings (the gear):
 - Mark the repository as a template once: **Settings → General → Template repository**.
 - Keep personal things out of the code: your Google app, API key, player address and tokens live in `server/data` and `server/.env`, which git ignores.
 - The share player builds with `node server/scripts/build-viewer.js _site`, on Vercel from `vercel.json` or on GitHub Pages from `.github/workflows/player.yml`. The workflow skips publishing until a copy has a `DRIVE_API_KEY` variable, so it stays quiet in the template itself.
-- Tests: `npm run smoke` (needs a running server), `npm run test:drive`, `npm run test:integrations`.
+- Tests: `npm run smoke` (needs a running server), `npm run test:drive`, `npm run test:integrations`. CI runs them on every push (`.github/workflows/ci.yml`).
+- Releases: set `version` in `extension/manifest.json`, commit, then `git tag v<version> && git push origin v<version>`. The Release workflow attaches the download ZIPs.
 
 </details>
 
 <details>
-<summary><b>Manual setup (without setup.cmd)</b></summary>
+<summary><b>Manual setup (without the setup script)</b></summary>
 
 ```bash
 cd server
@@ -197,15 +198,15 @@ npm install
 npm start              # http://localhost:4800, then open /setup
 ```
 
-Background start on Windows: `powershell -ExecutionPolicy Bypass -File server\scripts\windows\install-autostart.ps1` (add `-Restart` after updates, `-Uninstall` to turn it off). Log: `server\data\server.log`.
+Background start on Windows: `powershell -ExecutionPolicy Bypass -File server\scripts\windows\install-autostart.ps1` (add `-Restart` after updates, `-Uninstall` to turn it off). On macOS and Linux: `./setup.sh` (`--restart`, `--uninstall`). Log: `server/data/server.log`.
 
 </details>
 
-> After updating, run `setup.cmd` again (it restarts the server) and click the reload icon on the BugSnap card in `chrome://extensions`.
+> After updating, run setup again (it restarts the server) and click the reload icon on the BugSnap card in `chrome://extensions`.
 
 ### Host it for your team
 
-Run the server on an always-on machine (for example a free Oracle Cloud VM) so you don't have to keep your computer on. One script installs everything with HTTPS, each person signs in with their own name and password, and the extension connects with a personal access key. Step by step: [HOSTING.md](HOSTING.md).
+Run the server on an always-on machine (for example a free Oracle Cloud VM) so you don't have to keep your computer on. One script installs everything with HTTPS, each person signs in with their own name and password, and the extension connects with a personal access key. The first person added is the admin who manages settings and connected accounts; everyone signed in shares the team's recordings. Step by step: [HOSTING.md](HOSTING.md).
 
 ### Keyboard shortcuts
 
@@ -230,14 +231,16 @@ All optional.
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `4800` | HTTP port |
-| `HOST` | `127.0.0.1` | Only this computer can reach the server. Use `0.0.0.0` to accept other machines, and set `UPLOAD_TOKEN`. |
+| `HOST` | `127.0.0.1` | Only this computer can reach the server. Other values (e.g. `0.0.0.0`) need sign-in (`REQUIRE_LOGIN=1` and users); the server won't start without it. |
+| `ALLOWED_HOSTS` | empty | Extra host names (with port) the server answers to, comma-separated, e.g. `bugsnap.lan:4800`. `localhost` and `PUBLIC_BASE_URL` are always allowed. |
+| `MAX_RECORDING_MB` | `2048` | Largest recording the server accepts |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Google Drive sign-in (see [SETUP-GOOGLE-DRIVE.md](SETUP-GOOGLE-DRIVE.md)) |
 | `DRIVE_API_KEY` | empty | Key the public player uses; only needed for `npm run build:viewer` |
 | `VIEWER_URL` | empty | Your share player, e.g. `https://your-project.vercel.app` or `https://you.github.io/bugsnap` |
 | `DRIVE_FOLDER_NAME` | `BugSnap` | Drive folder for uploads |
 | `PUBLIC_BASE_URL` | `http://localhost:PORT` | Base for local share links |
 | `UPLOAD_TOKEN` | empty | Shared secret the extension must send to upload (older setup; hosted servers use sign-in and access keys instead) |
-| `REQUIRE_LOGIN` | empty | `1` requires sign-in for everything (set by the hosting script). Add people with `npm run user add <name>`. |
+| `REQUIRE_LOGIN` | empty | `1` requires sign-in for everything (set by the hosting script). Add people with `npm run user add <name>`; the first is the admin (`npm run user admin <name>` adds more). |
 | `GOOGLE_REDIRECT_URI` | loopback | Google sign-in redirect for a hosted server, e.g. `https://your-domain/auth/google/callback` |
 | `DATA_DIR` | `server/data` | Where recordings are stored |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary |
@@ -296,7 +299,8 @@ npm run test:drive   # Drive upload logic against a fake Google, offline
 
 - Share links are "anyone with the link". To stop sharing one, set its Drive files to Restricted.
 - The server must be running while you record and upload; people watching only need the link.
-- Network capture lists every request of the recorded tab with headers and timing; request and response bodies are kept for fetch/XHR calls (up to 64 KB each). Values of passwords, tokens, cookies and auth headers are replaced with •••• and token-like query parameters are hidden. Bodies are part of the shared recording, so avoid recording real customer data. Requests made by service workers are not captured.
+- Network capture lists every request of the recorded tab with headers and timing; request and response bodies are kept for fetch/XHR calls (up to 64 KB each). Passwords, tokens, cookies, auth headers, JWTs and API keys are replaced with ••••, and so are secrets in addresses (see [SECURITY.md](SECURITY.md)). Bodies stay out of share links unless you turn them on in Settings. Avoid recording real customer data. Requests made by service workers are not captured.
+- Screen recordings take logs and network requests only from the tab you are looking at.
 - Trimming re-encodes the video and replaces it (the share link stays the same); it can't be undone.
 - Recordings stop automatically after 30 minutes.
 - Screen recordings capture any app on video, but steps and logs come only from browser tabs.
@@ -309,6 +313,6 @@ npm run test:drive   # Drive upload logic against a fake Google, offline
 
 <div align="center">
 
-Made for faster, clearer bug reports.
+Made for faster, clearer bug reports. [MIT licensed](LICENSE) · [Security](SECURITY.md)
 
 </div>

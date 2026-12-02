@@ -21,6 +21,17 @@ const LIBRARY_WINDOW = { width: 1200, height: 800 };
 // Let content scripts read the recording state.
 chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' }).catch(() => {});
 
+/** This session's key for frames BugSnap opens on web pages (see lib/frame-guard.js). */
+async function frameKey() {
+  let { frameKey: key } = await chrome.storage.session.get('frameKey');
+  if (!key) {
+    key = crypto.randomUUID();
+    await chrome.storage.session.set({ frameKey: key });
+  }
+  return key;
+}
+const withFrameKey = async (pagePath) => `${pagePath}${pagePath.includes('?') ? '&' : '?'}k=${await frameKey()}`;
+
 // ---------------------------------------------------------------- state
 
 let recCache; // undefined = not loaded yet in this worker lifetime
@@ -355,7 +366,7 @@ async function showCreateDialog(pagePath, preferTabId, fallbackPath = pagePath) 
   try {
     if (!tab || !/^(https?|file):/.test(tab.url || '')) throw new Error('This page does not allow extensions');
     const { theme = 'system' } = await chrome.storage.local.get('theme');
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: mountCreateOverlay, args: [chrome.runtime.getURL(pagePath), theme] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: mountCreateOverlay, args: [chrome.runtime.getURL(await withFrameKey(pagePath)), theme] });
     await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   } catch {
     await chrome.tabs.create({ url: fallbackPath, windowId: tab?.windowId, index: tab ? tab.index + 1 : undefined });
@@ -474,9 +485,23 @@ async function forward(events) {
   // Paused/stopping still accepted: batches flushed at that moment carry events from before it,
   // and the recorder keeps only those timestamped before the pause or stop.
   if (!rec || !['recording', 'paused', 'stopping'].includes(rec.status)) return;
-  const relevant = rec.mode === 'tab' ? events.filter((e) => e.tabId === undefined || e.tabId === rec.tabId) : events;
+  // Screen recordings: only the tab you are looking at (the active tab of the focused window).
+  // Background tabs (webmail, banking, admin pages polling) never end up in the report.
+  const shown = rec.mode === 'tab' ? rec.tabId : await shownTab();
+  const relevant = events.filter((e) => e.tabId === undefined || e.tabId === shown);
   if (relevant.length) toRecorder({ type: 'events', events: relevant });
 }
+
+let shownTabCache = null; // { id, at }
+async function shownTab() {
+  if (shownTabCache && Date.now() - shownTabCache.at < 500) return shownTabCache.id;
+  const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+  const [tab] = win ? await chrome.tabs.query({ active: true, windowId: win.id }).catch(() => []) : [];
+  shownTabCache = { id: tab?.id ?? -1, at: Date.now() };
+  return shownTabCache.id;
+}
+chrome.tabs.onActivated.addListener(() => (shownTabCache = null));
+chrome.windows.onFocusChanged.addListener(() => (shownTabCache = null));
 
 const emit = (event) => forward([event]);
 
@@ -863,10 +888,22 @@ const handlers = {
   },
 };
 
+// Content scripts run inside web pages, so treat what they send as untrusted: they may only ask for
+// the few things the page UI needs. Everything else (start a recording, settings, the recorder's
+// own messages) must come from one of BugSnap's own pages.
+const FROM_PAGES = new Set(['content:hello', 'page:events', 'control', 'frame:capture', 'open:url', 'player:origin', 'share:link', 'snap:edit', 'snip:cancel', 'snip:done', 'snip:image', 'snip:record']);
+const EXTENSION_ORIGIN = chrome.runtime.getURL('');
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !msg.type || msg.target === 'recorder') return;
   const handler = handlers[msg.type];
   if (!handler) return;
+  if (sender.id !== chrome.runtime.id) return;
+  const fromExtension = typeof sender.url === 'string' && sender.url.startsWith(EXTENSION_ORIGIN);
+  if (!fromExtension && !FROM_PAGES.has(msg.type)) {
+    reply({ ok: false, error: 'Not allowed' });
+    return;
+  }
   Promise.resolve()
     .then(() => handler(msg, sender))
     .then((result) => reply({ ok: true, result }), (err) => reply({ ok: false, error: err.message }));
@@ -882,6 +919,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 chrome.action.onClicked.addListener(async (tab) => {
   try {
     if (!/^(https?|file):/.test(tab.url || '')) throw new Error('restricted page');
+    await frameKey(); // panel.js reads it for the popup frame
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['panel.js'] });
   } catch {
     await chrome.action.setPopup({ tabId: tab.id, popup: 'popup.html' });
@@ -920,20 +958,24 @@ chrome.windows.onRemoved.addListener(async (windowId) => {
 const AUTH_RULE_ID = 1;
 async function syncServerAuth() {
   const { serverUrl, uploadToken } = await getSettings();
-  let host = '';
+  let url = null;
   try {
-    host = new URL(serverUrl).hostname;
+    url = new URL(serverUrl);
   } catch {
-    host = '';
+    url = null;
   }
-  const addRules = host && uploadToken
+  // Only the exact server (scheme, host and port), and never in clear text to another computer.
+  const local = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  const safe = url && (url.protocol === 'https:' || (local && url.protocol === 'http:'));
+  const escaped = url ? url.origin.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') : '';
+  const addRules = safe && uploadToken
     ? [{
         id: AUTH_RULE_ID,
         priority: 1,
         action: { type: 'modifyHeaders', requestHeaders: [{ header: 'X-Upload-Token', operation: 'set', value: uploadToken }] },
         condition: {
-          requestDomains: [host],
-          initiatorDomains: [chrome.runtime.id, host],
+          regexFilter: `^${escaped}/`,
+          initiatorDomains: [chrome.runtime.id, url.hostname],
           resourceTypes: ['main_frame', 'sub_frame', 'xmlhttprequest', 'image', 'media', 'other', 'script', 'stylesheet', 'font'],
         },
       }]

@@ -1,8 +1,8 @@
 # Install BugSnap on your computer
 
-A step-by-step guide for a new Windows laptop. About **15 minutes** with share links, **5 minutes** without.
+A step-by-step guide for Windows, macOS or Linux. About **15 minutes** with share links, **5 minutes** without.
 
-You end up with your own copy of BugSnap: your own Google app, your own Drive, your own share player. Nothing is shared with anyone else, including whoever made the template.
+You end up with your own copy of BugSnap: your own Google app, your own Drive, your own share player. Nothing is shared with anyone else, including the people who make BugSnap.
 
 ---
 
@@ -10,60 +10,58 @@ You end up with your own copy of BugSnap: your own Google app, your own Drive, y
 
 | You need | Why |
 | --- | --- |
-| Windows 10 or 11 | BugSnap runs a small helper program in the background |
+| Windows 10/11, macOS 12+ or Linux | BugSnap runs a small helper program in the background |
 | Chrome, Brave or Edge | For the extension |
-| A GitHub account | To make your own copy (free) |
-| A Vercel account *(optional)* | One free place to host your share player. GitHub Pages or any other host works too |
 | A Google account *(optional)* | Only if you want share links. A **personal** account works best: company accounts often block new apps |
+| A GitHub or Vercel account *(optional)* | One free place to host your share player. Netlify or any other host works too |
 
-You do **not** need to install Node.js, ffmpeg or anything else yourself. Setup does it.
+You do **not** need to install Node.js or ffmpeg yourself. Setup does it (on macOS it uses [Homebrew](https://brew.sh); install that first if you don't have it).
 
 ---
 
-## Step 1. Make your own copy
+## Step 1. Download BugSnap
 
-1. Open the BugSnap page on GitHub and click **Use this template → Create a new repository**.
-2. Give it a name, for example `bugsnap`.
-3. Choose **Private** or **Public**. Private works with Vercel; GitHub Pages needs **Public** (see step 4c). Your recordings are never stored in the repository.
-4. Click **Create repository**.
+Open the [latest release](../../releases/latest) and download **`bugsnap-<version>.zip`**. Extract it somewhere permanent, for example `Documents/bugsnap`. **Don't leave it in Downloads**: the browser extension loads from this folder.
 
-## Step 2. Download it
+- **Windows:** right-click the ZIP → **Properties** → tick **Unblock** (if you see it) → **OK**, then right-click → **Extract All**.
+- **Want your share player on Vercel or GitHub Pages?** Those build it from a GitHub repository, so make your own copy instead: **Use this template → Create a new repository** (or fork), then **Code → Download ZIP** or `git clone`. Your recordings are never stored in the repository.
 
-On your new repository, click **Code → Download ZIP**.
+## Step 2. Run setup
 
-1. Right-click the ZIP → **Properties** → tick **Unblock** (if you see it) → **OK**. This stops Windows from warning about every file.
-2. Right-click → **Extract All**, and put the folder somewhere permanent, for example `Documents\bugsnap`. **Don't leave it in Downloads**: the browser extension loads from this folder.
-
-> Using git? `git clone https://github.com/<you>/<your-copy>.git` works too.
-
-## Step 3. Run setup
-
-Double-click **`setup.cmd`** in the folder.
+**Windows:** double-click **`setup.cmd`** in the folder.
 
 - If Windows shows **"Windows protected your PC"**, click **More info → Run anyway**.
 - If it asks for permission to install Node.js or ffmpeg, click **Yes**.
+
+**macOS or Linux:** open a terminal in the folder and run:
+
+```bash
+./setup.sh
+```
+
+It may ask for your password to install Node.js or ffmpeg.
 
 Setup has four parts and prints each one:
 
 ```
 [1/4] Node.js and ffmpeg     installs them if they are missing
-[2/4] BugSnap server         downloads its parts, creates its settings file
-[3/4] Start in background    starts BugSnap now and every time you log in
-[4/4] Open setup page        opens http://localhost:4800/setup in your browser
+[2/4] Server packages        downloads its parts, creates its settings file
+[3/4] Background server      starts BugSnap now and every time you log in
+[4/4] Finish in your browser opens http://localhost:4800/setup
 ```
 
-When it finishes, the setup page opens by itself. Leave the black window open until you've read it, then close it. BugSnap keeps running in the background.
+When it finishes, the setup page opens by itself. BugSnap keeps running in the background.
 
-## Step 4. Follow the setup page
+## Step 3. Follow the setup page
 
 The page at **http://localhost:4800/setup** walks you through the rest, with a link for every step.
 
-### 4a. Where should recordings go?
+### 3a. Where should recordings go?
 
-- **Google Drive**: you get share links anyone can open. Continue with 4b and 4c.
-- **Only this computer**: no setup. Recordings stay on your laptop and links only work on it. Skip to Step 5.
+- **Google Drive**: you get share links anyone can open. Continue with 3b and 3c.
+- **Only this computer**: no setup. Recordings stay on your laptop and links only work on it. Skip to Step 4.
 
-### 4b. Your Google app (about 5 minutes)
+### 3b. Your Google app (about 5 minutes)
 
 BugSnap uses your own Google app to save to your Drive. Each link on the page opens the right Google Cloud screen:
 
@@ -76,7 +74,7 @@ BugSnap uses your own Google app to save to your Drive. Each link on the page op
 
 Paste the **client ID** and **client secret** on the setup page and click **Save and connect Drive**. Sign in with Google. If Google says *"Google hasn't verified this app"*, click **Advanced → Go to BugSnap**. It's your own app, so this is expected.
 
-### 4c. Your share player (about 3 minutes)
+### 3c. Your share player (about 3 minutes)
 
 The player is the web page that opens when someone clicks a share link. You host it yourself, for free, wherever you prefer.
 
@@ -117,7 +115,7 @@ Then pick one place for the player. The setup page shows the steps for the one y
 
 **Finally**, back on the setup page: pick the same option, paste the key and the address, and click **Save and check**. It says **Player is live** when everything is right.
 
-## Step 5. Add the extension to your browser
+## Step 4. Add the extension to your browser
 
 The setup page copies the folder path for you.
 
@@ -129,7 +127,7 @@ The setup page copies the folder path for you.
 3. Click **Load unpacked** and pick the **`extension`** folder inside your BugSnap folder (paste the copied path into the address bar of the folder picker).
 4. Click the puzzle-piece icon in the toolbar and **pin** BugSnap so it's always visible.
 
-## Step 6. Try it
+## Step 5. Try it
 
 - Click the BugSnap icon on any website → **Record this tab**. Click stop when done, and the recording opens with its link.
 - Or press **Alt+Shift+S** for the capture bar: screenshot or recording, of an area or the whole page.
@@ -142,7 +140,7 @@ The setup page copies the folder path for you.
 
 Change them at `chrome://extensions/shortcuts`.
 
-## Step 7. Connect your tools (optional)
+## Step 6. Connect your tools (optional)
 
 Open the extension's **Settings** (the gear in the BugSnap popup):
 
@@ -152,12 +150,14 @@ Open the extension's **Settings** (the gear in the BugSnap popup):
 
 Tokens stay on your computer. They are never sent to the browser or to anyone else.
 
+**Privacy defaults.** Location is off (Settings → General), and request and response bodies stay out of share links (Settings → Google Drive). Turn them on only if you need them. What BugSnap captures and hides is described in [SECURITY.md](SECURITY.md).
+
 ---
 
 ## Updating
 
-1. Get the new files (download the ZIP again, or `git pull`) and copy them over your BugSnap folder. **Keep your `server\data` folder and `server\.env` file**: they hold your recordings and settings.
-2. Double-click **`setup.cmd`** again. It restarts BugSnap with the new version.
+1. Get the new files (download the [latest release](../../releases/latest) again, or `git pull`) and copy them over your BugSnap folder. **Keep your `server/data` folder and `server/.env` file**: they hold your recordings and settings.
+2. Run setup again: **`setup.cmd`** on Windows, `./setup.sh` on macOS and Linux. It restarts BugSnap with the new version.
 3. On your extensions page, click the **reload** icon on the BugSnap card.
 
 ## Something not working?
@@ -166,9 +166,11 @@ Tokens stay on your computer. They are never sent to the browser or to anyone el
 | --- | --- |
 | Setup says **winget is not available** | Install "App Installer" from the Microsoft Store, then run `setup.cmd` again. Or install [Node.js LTS](https://nodejs.org) and [ffmpeg](https://www.gyan.dev/ffmpeg/builds/) yourself. |
 | Setup says **port 4800 is in use** | Another program uses that port. Close it, or restart the laptop and run setup again. |
-| The extension says it **can't reach BugSnap** | Run `setup.cmd` again. It restarts the background helper. The log is in `server\data\server.log`. |
-| Google says **access blocked** | Use a personal Google account, and check step 4b.5 (publish the app). |
-| A share link shows **"Can't load this recording"** | Check `DRIVE_API_KEY` where your player lives (step 4c). After changing it, rebuild: Vercel **Deployments → ⋯ → Redeploy**; GitHub **Actions → Player → Run workflow**; other hosts: build and upload again. |
+| The extension says it **can't reach BugSnap** | Run setup again (`setup.cmd`, or `./setup.sh --restart`). It restarts the background helper. The log is in `server/data/server.log`. |
+| macOS: setup says **Homebrew is needed** | Install it from [brew.sh](https://brew.sh), then run `./setup.sh` again. |
+| Settings says **use https://** for the server | A server on another computer must use https. Only `localhost` may use http. |
+| Google says **access blocked** | Use a personal Google account, and check step 3b.5 (publish the app). |
+| A share link shows **"Can't load this recording"** | Check `DRIVE_API_KEY` where your player lives (step 3c). After changing it, rebuild: Vercel **Deployments → ⋯ → Redeploy**; GitHub **Actions → Player → Run workflow**; other hosts: build and upload again. |
 | A share link asks people to **log in to Vercel** | You used a deployment address. Use the short address under **Domains** on the setup page. |
 | The player build fails with **DRIVE_API_KEY is not set** | Vercel: add it in **Settings → Environment Variables**, then redeploy. GitHub: add the repository variable, then run the Player workflow. |
 | Nothing happens on **Alt+Shift+S** | Another app uses the shortcut. Change it at `chrome://extensions/shortcuts`. |
@@ -176,11 +178,14 @@ Tokens stay on your computer. They are never sent to the browser or to anyone el
 To check everything without changing anything, open a terminal in the folder and run:
 
 ```
-setup.cmd -Check
+setup.cmd -Check        (Windows)
+./setup.sh --check      (macOS, Linux)
 ```
 
 ## Uninstall
 
 1. Remove the extension from your extensions page.
-2. Stop the background start: `powershell -ExecutionPolicy Bypass -File server\scripts\windows\install-autostart.ps1 -Uninstall`
+2. Stop the background server:
+   - Windows: `powershell -ExecutionPolicy Bypass -File server\scripts\windows\install-autostart.ps1 -Uninstall`
+   - macOS, Linux: `./setup.sh --uninstall`
 3. Delete the BugSnap folder. Recordings already on Google Drive stay in the **BugSnap** folder on your Drive.

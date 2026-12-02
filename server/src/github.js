@@ -95,7 +95,7 @@ export class GitHub {
 
   /** The repository last used; it also goes to the top of the recent list. */
   async setDefaultRepo(fullName) {
-    const repo = /^[\w.-]+\/[\w.-]+$/.test(fullName || '') ? fullName : null;
+    const repo = /^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/.test(fullName || '') ? fullName : null;
     // Older saves have only the last repo: it starts the recent list.
     const before = this.saved.recentRepos?.length ? this.saved.recentRepos : [this.saved.defaultRepo].filter(Boolean);
     this.saved.defaultRepo = repo;
@@ -109,7 +109,7 @@ export class GitHub {
   }
 
   async setBoardPrefs(repo, { boards, values }) {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) throw fail('Unknown repository', 400);
+    if (!/^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/.test(repo || '')) throw fail('Unknown repository', 400);
     const ok = (v) => typeof v === 'string' && /^[\w-]{4,100}$/.test(v);
     const ids = (Array.isArray(boards) ? boards : []).filter(ok).slice(0, 10);
     const vals = {};
@@ -187,7 +187,7 @@ export class GitHub {
 
   /** Labels, people who can be assigned, and open milestones of one repository. */
   async repoMeta(fullName) {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(fullName || '')) throw fail('Unknown repository', 400);
+    if (!/^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/.test(fullName || '')) throw fail('Unknown repository', 400);
     return this.cached(`meta:${fullName}`, () => this.loadRepoMeta(fullName));
   }
 
@@ -217,7 +217,7 @@ export class GitHub {
    * boards of the same owner. Only single-select fields (Status, Priority, …) are returned.
    */
   async projects(fullName) {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(fullName || '')) throw fail('Unknown repository', 400);
+    if (!/^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/.test(fullName || '')) throw fail('Unknown repository', 400);
     const key = `projects:${fullName}`;
     const out = await this.cached(key, () => this.loadProjects(fullName));
     // A failed look-up is asked again next time rather than remembered.
@@ -303,7 +303,7 @@ export class GitHub {
   }
 
   async createIssue({ repo, title, body, labels, assignees, milestone }) {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) throw fail('Choose a repository', 400);
+    if (!/^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/.test(repo || '')) throw fail('Choose a repository', 400);
     if (!String(title || '').trim()) throw fail('The issue needs a title', 400);
     const payload = { title: String(title).trim().slice(0, 256), body: String(body || '').slice(0, 65000) };
     if (Array.isArray(labels) && labels.length) payload.labels = labels.map(String).slice(0, 20);

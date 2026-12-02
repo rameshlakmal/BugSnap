@@ -86,7 +86,7 @@ $('shareBodies').addEventListener('change', async () => {
   box.disabled = true;
   try {
     const d = await api('POST', '/api/drive/prefs', { shareBodies: box.checked });
-    box.checked = d.shareBodies !== false;
+    box.checked = d.shareBodies === true;
     toast(box.checked ? 'Share links include request data' : 'Request data left out of share links. Links already shared update in a minute.');
   } catch (err) {
     box.checked = !box.checked;
@@ -98,10 +98,25 @@ $('captureLocation').addEventListener('change', () => savePrefs({ captureLocatio
 $('uploadToken').addEventListener('input', debounce(() => savePrefs({ uploadToken: $('uploadToken').value.trim() }).then(checkServer), 700));
 $('serverUrl').addEventListener('change', async () => {
   const url = $('serverUrl').value.trim().replace(/\/+$/, '') || DEFAULTS.serverUrl;
-  if (!/^https?:\/\//.test(url)) return toast('The address must start with http:// or https://', false);
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return toast('The address must start with http:// or https://', false);
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+  if (parsed.protocol !== 'https:' && !(local && parsed.protocol === 'http:')) {
+    return toast('Use https:// for a server on another computer. Only this computer may use http://.', false);
+  }
   $('serverUrl').value = url;
+  // The access key belongs to the old server: never hand it to a new one.
+  const keyKept = new URL(prefs.serverUrl || DEFAULTS.serverUrl).origin === parsed.origin;
+  if (!keyKept && prefs.uploadToken) {
+    $('uploadToken').value = '';
+    toast('Server changed: paste the access key for the new server.', true);
+  }
   server = url;
-  await savePrefs({ serverUrl: url });
+  await savePrefs(keyKept ? { serverUrl: url } : { serverUrl: url, uploadToken: '' });
   checkServer();
 });
 $('testServer').addEventListener('click', () => checkServer(true));
@@ -146,7 +161,7 @@ async function loadDrive() {
     const d = await api('GET', '/api/drive');
     $('driveDetails').hidden = !d.connected;
     $('shareBodiesRow').hidden = !d.connected;
-    $('shareBodies').checked = d.shareBodies !== false;
+    $('shareBodies').checked = d.shareBodies === true;
     if (!d.configured) {
       $('driveSub').textContent = 'Not set up on the server yet.';
       setPill($('drivePill'), 'Not set up');

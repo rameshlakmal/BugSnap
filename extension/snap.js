@@ -1432,7 +1432,9 @@ function loadImage(src) {
   const s = await settings();
   server = { url: s.serverUrl.replace(/\/$/, ''), auth: s.uploadToken ? { 'X-Upload-Token': s.uploadToken } : {} };
   await document.fonts.load(`600 20px ${FONT}`).catch(() => {});
-  const editId = new URLSearchParams(location.search).get('id');
+  // Only a real recording id: it goes into server paths with the access key attached.
+  const rawId = new URLSearchParams(location.search).get('id');
+  const editId = /^[A-Za-z0-9]{6,20}$/.test(rawId || '') ? rawId : null;
 
   try {
     if (editId) {

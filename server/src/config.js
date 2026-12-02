@@ -44,4 +44,6 @@ export const config = {
   // GitHub issues: fine-grained token (or save it on the settings page, which wins).
   githubToken: process.env.GITHUB_TOKEN || '',
   maxChunkBytes: 100 * 1024 * 1024,
+  // A 30-minute recording is usually under 1 GB.
+  maxRecordingBytes: Number(process.env.MAX_RECORDING_MB || 2048) * 1024 * 1024,
 };

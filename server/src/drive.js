@@ -43,7 +43,7 @@ export class Drive {
     this.port = port;
     this.viewerUrl = (viewerUrl || '').replace(/\/+$/, '');
     this.saved = null; // { refreshToken, email, folderId, connectedAt }
-    this.shareBodies = true; // request and response bodies go into share links (a setting)
+    this.shareBodies = false; // request and response bodies go into share links (a setting, off by default)
     this.access = null; // { token, expiresAt }
     this.states = new Map(); // OAuth state -> created time
   }
