@@ -656,3 +656,80 @@ html.embed .boot { display: none; }
 /* Editor side panel: scrolls without a visible bar */
 html.embed-panel *, html.embed-create * { scrollbar-width: none; }
 html.embed-panel *::-webkit-scrollbar, html.embed-create *::-webkit-scrollbar { display: none; }
+
+/* ------------------------------------------------------------ issue composer (GitHub + other tools)
+   Reads like a document: one soft box to describe the bug, a big title, a plain description,
+   and the details (repository, labels, people, board) as small pills underneath. */
+.sr-only, .doc-title > label, .doc-body > label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.gh-fields, .cr-tool-fields { gap: 10px; }
+
+/* "What happened?": a composer box; the textarea has no frame of its own */
+#ghFields .ask, .cr-tool-fields .ask {
+  gap: 0; padding: 0; border-radius: 14px; background: var(--surface-2); border: 1px solid transparent;
+  transition: border-color .15s var(--ease), background .15s var(--ease), box-shadow .15s var(--ease);
+}
+#ghFields .ask:focus-within, .cr-tool-fields .ask:focus-within { background: var(--surface); border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+#ghFields .ask label, .cr-tool-fields .ask label { padding: 11px 14px 0; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+#ghFields .ask textarea, .cr-tool-fields .ask textarea {
+  min-height: 52px; padding: 4px 14px 8px; border: 0; border-radius: 0; background: transparent;
+  font: 400 14.5px/1.5 var(--font); color: var(--text); resize: none; box-shadow: none; outline: none;
+}
+#ghFields .ask textarea::placeholder, .cr-tool-fields .ask textarea::placeholder { color: var(--faint); }
+#ghFields .ask-row, .cr-tool-fields .ask-row { padding: 0 8px 8px; }
+#ghFields .ask .segmented, .cr-tool-fields .ask .segmented { background: transparent; border-color: var(--border); }
+#ghFields .ask:focus-within .segmented, .cr-tool-fields .ask:focus-within .segmented { background: var(--surface-2); }
+
+/* Title and description: borderless until hovered or focused */
+.doc-title input[type="text"], .doc-body textarea {
+  box-sizing: border-box; width: calc(100% + 24px); margin: 0 -12px; padding: 8px 12px;
+  border: 1px solid transparent !important; border-radius: 12px; background: transparent !important;
+  color: var(--text); box-shadow: none !important; outline: none;
+  transition: border-color .15s var(--ease), background .15s var(--ease);
+}
+.doc-title { margin-top: 6px; }
+.doc-title input[type="text"] { height: auto; font: 700 20px/1.3 var(--font) !important; letter-spacing: -0.01em; }
+.doc-body textarea { font: 400 14px/1.65 var(--font) !important; color: var(--muted); min-height: 200px; resize: none; scrollbar-width: none; }
+.doc-body textarea::-webkit-scrollbar { display: none; }
+.doc-title input::placeholder, .doc-body textarea::placeholder { color: var(--faint); }
+.doc-title input:hover, .doc-body textarea:hover { border-color: var(--border) !important; }
+.doc-title input:focus, .doc-body textarea:focus { border-color: var(--border-strong) !important; background: var(--surface) !important; color: var(--text); }
+#ghBody.writing { background: linear-gradient(90deg, transparent 0%, var(--surface-2) 50%, transparent 100%) 0 0 / 200% 100% !important; }
+
+/* Details as pills */
+#ghFields .gh-meta { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+#ghFields .pick.meta, .gh-board .pick.meta, .cr-tool-row .pick {
+  width: auto; max-width: 100%; height: 32px; padding: 0 10px; gap: 6px; border-radius: var(--r-pill);
+  border: 1px solid var(--border); background: transparent; font: 600 12.5px/1 var(--font); color: var(--text);
+}
+#ghFields .pick.meta:hover, .gh-board .pick.meta:hover, .cr-tool-row .pick:hover { background: var(--surface-2); border-color: var(--border-strong); }
+#ghFields .pick.meta.has, .gh-board .pick.meta.has { background: var(--surface-2); border-color: transparent; }
+#ghFields .pick.meta .caret, .gh-board .pick.meta .caret, .cr-tool-row .pick .caret { width: 12px; height: 12px; opacity: .7; }
+#ghFields .pick.meta .icon:not(.caret), .gh-board .pick.meta .icon:not(.caret) { width: 14px; height: 14px; }
+#ghFields .pick.meta .pick-val, .cr-tool-row .pick .pick-val { flex: 0 1 auto; }
+#ghFields .pick.repo { max-width: 100%; }
+#ghFields .pick.repo .pick-val .txt { font-weight: 700; }
+#ghFields .pick.repo .lock { width: 12px; height: 12px; }
+
+/* Project board: a labelled row of pills, not a box in a box */
+.gh-boards { gap: 10px; }
+.gh-board { gap: 6px; padding: 0; border: 0; background: none; }
+.gh-board-head { font: 600 12px/1.2 var(--font); color: var(--muted); }
+.gh-board-head .icon { width: 13px; height: 13px; }
+.gh-board .gh-meta { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; border: 0; }
+
+/* Other tools: Project / Issue type / Labels in one row of small fields */
+.cr-tool-row { display: flex; flex-wrap: wrap; gap: 6px 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.cr-tool-row .field { display: flex; align-items: center; gap: 6px; }
+.cr-tool-row .field > label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.cr-tool-row .field input[type="text"] { height: 32px; width: 150px; border-radius: var(--r-pill); font-size: 12.5px; padding: 0 12px; }
+
+/* The window version on the player page */
+.gh-modal { width: min(600px, 100%); border-radius: var(--r-window); }
+#ghForm { gap: 12px; scrollbar-width: none; }
+#ghForm::-webkit-scrollbar { display: none; }
+#ghForm .modal-top h2 { font-size: 16px; }
+#ghForm .modal-foot { border-top-color: var(--border); }
+#ghFields .gh-board .gh-meta { padding: 0; border: 0; }
+/* Write with Claude is a helper, not the main action: neutral ink, so Create stays the one red/graphite button */
+.ask .btn.primary { background: var(--text); border-color: var(--text); color: var(--surface); }
+.ask .btn.primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--surface)); border-color: transparent; }

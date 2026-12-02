@@ -225,12 +225,11 @@
                 <button type="button" class="btn primary sm" id="ghWrite" data-tip="Claude fills the title and description from your words and the recording"><span class="icon" data-icon="sparkle"></span><span>Write with Claude</span></button>
               </div>
             </div>
-            <div class="field"><label id="ghRepoLabel">Repository</label>
-              <button type="button" class="pick" id="ghRepo" aria-haspopup="listbox" aria-labelledby="ghRepoLabel"><span class="pick-val"><span class="muted-sm">Loading…</span></span><span class="icon caret" data-icon="caret-down"></span></button>
-            </div>
-            <div class="field"><label for="ghTitle">Title</label><input id="ghTitle" type="text" maxlength="256" autocomplete="off" /></div>
-            <div class="field grow"><label for="ghBody">Description</label><textarea id="ghBody" spellcheck="true"></textarea></div>
+            <div class="field doc-title"><label for="ghTitle">Title</label><input id="ghTitle" type="text" maxlength="256" autocomplete="off" placeholder="Issue title" /></div>
+            <div class="field grow doc-body"><label for="ghBody">Description</label><textarea id="ghBody" spellcheck="true" placeholder="Description"></textarea></div>
+            <span class="sr-only" id="ghRepoLabel">Repository</span>
             <div class="gh-meta">
+              <button type="button" class="pick meta repo" id="ghRepo" aria-haspopup="listbox" aria-labelledby="ghRepoLabel" data-tip="Repository"><span class="pick-val"><span class="muted-sm">Loading…</span></span><span class="icon caret" data-icon="caret-down"></span></button>
               <button type="button" class="pick meta" id="ghLabels" aria-haspopup="listbox" data-tip="Labels"><span class="icon lead" data-icon="tag"></span><span class="pick-val"><span class="muted-sm">Labels</span></span><span class="icon caret" data-icon="caret-down"></span></button>
               <button type="button" class="pick meta" id="ghAssignees" aria-haspopup="listbox" data-tip="Assignees"><span class="icon lead" data-icon="user-plus"></span><span class="pick-val"><span class="muted-sm">Assignees</span></span><span class="icon caret" data-icon="caret-down"></span></button>
               <button type="button" class="pick meta" id="ghMilestone" aria-haspopup="listbox" data-tip="Milestone" hidden><span class="icon lead" data-icon="flag-pennant"></span><span class="pick-val"><span class="muted-sm">Milestone</span></span><span class="icon caret" data-icon="caret-down"></span></button>
@@ -320,6 +319,8 @@
                     <button type="button" class="btn primary sm" id="tWrite" data-tip="Claude writes the title and description from your words and the capture"><span class="icon" data-icon="sparkle"></span><span>Write with Claude</span></button>
                   </div>
                 </div>
+                <div class="field doc-title"><label for="tTitle">Title</label><input id="tTitle" type="text" maxlength="250" autocomplete="off" placeholder="Title" /></div>
+                <div class="field grow doc-body"><label for="tBody">Description</label><textarea id="tBody" spellcheck="true" placeholder="Description"></textarea></div>
                 <p class="cr-where" id="tWhere" hidden></p>
                 <div class="cr-tool-row">
                   <div class="field" id="tTargetField"><label id="tTargetLabel">Project</label>
@@ -330,8 +331,6 @@
                   </div>
                   <div class="field" id="tLabelsField" hidden><label for="tLabels">Labels</label><input id="tLabels" type="text" autocomplete="off" placeholder="bug, checkout" /></div>
                 </div>
-                <div class="field"><label for="tTitle">Title</label><input id="tTitle" type="text" maxlength="250" autocomplete="off" /></div>
-                <div class="field grow"><label for="tBody">Description</label><textarea id="tBody" spellcheck="true"></textarea></div>
                 <div class="alert" id="tAlert" role="alert" hidden><span class="icon" data-icon="warning-circle"></span><span id="tAlertText"></span></div>
               </div>
               <div class="cr-tool-done" id="crToolDone" hidden>
