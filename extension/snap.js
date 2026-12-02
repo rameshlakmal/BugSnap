@@ -22,9 +22,9 @@ let draft = null;
 let shapes = [];
 let history = [[]]; // snapshots of `shapes`
 let at = 0; // position in history
-let tool = 'arrow';
+let tool = 'rect';
 let color = '#e5484d';
-let size = 1;
+let size = 0.6;
 let selected = null; // index into shapes
 let action = null; // current pointer gesture
 
@@ -822,17 +822,47 @@ document.querySelectorAll('[data-shape]').forEach((b) =>
     toggleShapeMenu(false);
   }),
 );
+/** Colour + thickness live in one popover next to the rail. */
+function toggleStylePop(open = $('stylePop').hidden) {
+  $('stylePop').hidden = !open;
+  $('styleBtn').setAttribute('aria-expanded', String(open));
+  $('styleBtn').classList.toggle('open', open);
+}
+$('styleBtn').addEventListener('click', () => toggleStylePop());
+
+/** Header "More" menu: download and theme. */
+function toggleMoreMenu(open = $('moreMenu').hidden) {
+  $('moreMenu').hidden = !open;
+  $('moreBtn').setAttribute('aria-expanded', String(open));
+}
+$('moreBtn').addEventListener('click', () => toggleMoreMenu());
+$('moreMenu').addEventListener('click', (e) => {
+  // Download closes the menu; the theme item stays open so it can be clicked through.
+  if (e.target.closest('#download')) setTimeout(() => toggleMoreMenu(false), 0);
+});
+
 document.addEventListener('pointerdown', (e) => {
   if (!$('shapePick').contains(e.target)) toggleShapeMenu(false);
+  if (!$('stylePick').contains(e.target)) toggleStylePop(false);
+  if (!e.target.closest('.menu-wrap')) toggleMoreMenu(false);
   if (!$('textBar').contains(e.target)) closeSwatches();
 });
 
 function paintColor(c) {
   document.querySelectorAll('[data-color]').forEach((x) => x.classList.toggle('on', x.dataset.color === c));
+  $('styleBtn').style.setProperty('--c', c);
 }
 function paintSize(v) {
   document.querySelectorAll('[data-size]').forEach((x) => x.classList.toggle('on', Number(x.dataset.size) === v));
+  $('styleBtn').style.setProperty('--w', `${Math.round(1 + v * 2.2)}px`);
 }
+paintColor(color);
+paintSize(size);
+// Tool tips sit beside the rail, or above it when it becomes a bottom bar on narrow windows.
+const narrow = matchMedia('(max-width: 640px)');
+const tipSide = () => (document.querySelector('.rail').dataset.tipSide = narrow.matches ? '' : 'right');
+tipSide();
+narrow.addEventListener('change', tipSide);
 
 /** Colour/thickness: the default for new marks, and applied to the selected mark. */
 function applyToSelected(patch) {
@@ -874,6 +904,7 @@ function stepSize(dir) {
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('clear').addEventListener('click', () => {
+  toggleStylePop(false);
   if (!shapes.length) return;
   shapes = [];
   selected = null;
@@ -910,6 +941,10 @@ document.addEventListener('keydown', (e) => {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected !== null) {
     e.preventDefault();
     removeSelected();
+  } else if (e.key === 'Escape' && (!$('stylePop').hidden || !$('shapeMenu').hidden || !$('moreMenu').hidden)) {
+    toggleStylePop(false);
+    toggleShapeMenu(false);
+    toggleMoreMenu(false);
   } else if (e.key === 'Escape' && selected !== null) {
     select(null);
   } else if (e.key === 'Escape' && embedded) {

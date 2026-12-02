@@ -228,14 +228,11 @@ function card(r) {
     thumb.append(img);
   }
 
-  const who = el('div', 'who');
-  const name = r.reporter || 'You';
-  who.append(el('span', 'avatar', name.trim().charAt(0) || '?'), el('span', '', name));
-  thumb.append(who);
-
+  // Type in one small icon; a recording's length says the rest.
   if (isShot(r)) {
-    const d = el('span', 'chip dur');
-    d.append(icon('camera'), document.createTextNode('Screenshot'));
+    const d = el('span', 'chip dur icon-only');
+    d.append(icon('camera'));
+    d.title = 'Screenshot';
     thumb.append(d);
   } else if (r.durationMs) {
     const d = el('span', 'chip dur');

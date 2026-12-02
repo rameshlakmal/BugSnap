@@ -1,6 +1,7 @@
 // Tooltips for any element with data-tip="Label" (and optional data-kbd="Alt+Shift+P").
 // One floating bubble per page, shown after a short hover delay or at once on keyboard focus,
-// placed below the element (above when there is no room) and kept inside the window.
+// placed below the element (above when there is no room, or beside it with data-tip-side="right")
+// and kept inside the window.
 // Copied to server/public/tooltip.js: keep in sync.
 (function () {
   if (window.__bugsnapTips) return;
@@ -22,7 +23,8 @@
 
   function show(el) {
     const text = el.getAttribute('data-tip');
-    if (!text) return;
+    // No tip over a button whose own menu is open: the menu says it all.
+    if (!text || el.getAttribute('aria-expanded') === 'true') return;
     const t = bubble();
     t.replaceChildren(document.createTextNode(text));
     const kbd = el.getAttribute('data-kbd');
@@ -37,9 +39,17 @@
     const w = t.offsetWidth;
     const h = t.offsetHeight;
     const gap = 8;
-    const below = r.bottom + gap + h <= window.innerHeight || r.top - gap - h < 0;
-    const top = below ? r.bottom + gap : r.top - gap - h;
-    const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+    // data-tip-side="right" on the element or a parent (e.g. a vertical tool rail) puts it beside.
+    const right = el.closest('[data-tip-side="right"]') && r.right + gap + w <= window.innerWidth;
+    let top, left;
+    if (right) {
+      top = Math.max(6, Math.min(window.innerHeight - h - 6, r.top + r.height / 2 - h / 2));
+      left = r.right + gap;
+    } else {
+      const below = r.bottom + gap + h <= window.innerHeight || r.top - gap - h < 0;
+      top = below ? r.bottom + gap : r.top - gap - h;
+      left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+    }
     t.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     el.setAttribute('aria-describedby', 'bugsnap-tip');
     current = el;

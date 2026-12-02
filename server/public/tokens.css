@@ -1,8 +1,9 @@
 /*
-  BugSnap design language
-  - Light and dark (theme.js sets data-theme on <html>). Graphite for actions and text in light,
-    near-white actions in dark; red for the brand, recording and errors.
-  - Type: Figtree (friendly, very readable) with tabular numbers for clocks.
+  BugSnap design language: "Darkroom"
+  - Light and dark (theme.js sets data-theme on <html>). Light: grey ground, white surfaces, graphite
+    actions. Dark: near-black ground and the safelight red carries the main action.
+  - Type: Manrope (round, clear at small sizes) with tabular numbers for clocks. Figtree stays only
+    for text drawn into screenshots, so old marks keep their size.
     Geist Mono only for raw technical text (console output, request bodies).
   - Shape rule: controls 10px, cards 16px, windows/large panels 20px. Pills only for badges.
   - Copy rule: short labels, one idea per line, no instructions the UI already shows.
@@ -23,6 +24,20 @@
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
+  font-family: "Manrope";
+  src: url("fonts/manrope.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Manrope";
+  src: url("fonts/manrope-ext.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
   font-family: "Geist Mono";
   src: url("fonts/geist-mono.woff2") format("woff2");
   font-weight: 100 900;
@@ -30,30 +45,31 @@
 }
 
 :root {
-  --font: "Figtree", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font: "Manrope", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, Consolas, monospace;
 
   /* Light. Graphite carries actions; red is the brand and the recording state. */
-  --bg: #f7f7f8;
+  --bg: #f4f4f5;
   --surface: #ffffff;
-  --surface-2: #f4f4f5;
-  --surface-3: #e9e9ec;
-  --border: #e6e6e9;
-  --border-strong: #d4d4d8;
-  --text: #0f0f12;
-  --muted: #55555f;
+  --surface-2: #f1f1f3;
+  --surface-3: #e5e5e9;
+  --border: #e4e4e7;
+  --border-strong: #d2d2d8;
+  --text: #121214;
+  --muted: #5b5b66;
   --faint: #73737e;
 
-  --accent: #16161a;
-  --accent-hover: #2c2c32;
-  --accent-soft: rgb(22 22 26 / 0.06);
+  --accent: #121214;
+  --accent-hover: #2a2a30;
+  --accent-soft: rgb(18 18 20 / 0.06);
   --on-accent: #ffffff;
+  --dots: rgb(18 18 20 / 0.11);
 
-  --brand: #e5484d;
-  --brand-soft: rgb(229 72 77 / 0.09);
-  --live: #e5484d;
-  --live-hover: #d63f44;
-  --live-soft: rgb(229 72 77 / 0.1);
+  --brand: #e5383b;
+  --brand-soft: rgb(229 56 59 / 0.09);
+  --live: #e5383b;
+  --live-hover: #d12f32;
+  --live-soft: rgb(229 56 59 / 0.1);
   --on-live: #ffffff;
   --warn: #c27c00;
   --ok: #1a8f50;
@@ -81,8 +97,8 @@
 
   --r-ctl: 10px;
   --r-field: 10px;
-  --r-panel: 16px;
-  --r-window: 20px;
+  --r-panel: 14px;
+  --r-window: 18px;
   --r-pill: 999px;
 
   --shadow-xs: 0 1px 1px rgb(16 24 40 / 0.04);
@@ -90,33 +106,34 @@
   --shadow-md: 0 1px 2px rgb(16 24 40 / 0.04), 0 6px 20px -4px rgb(16 24 40 / 0.08);
   --shadow-lg: 0 2px 6px rgb(16 24 40 / 0.05), 0 20px 48px -8px rgb(16 24 40 / 0.16);
   --shadow-xl: 0 30px 80px -12px rgb(16 24 40 / 0.35);
-  --ring: 0 0 0 3px rgb(22 22 26 / 0.14);
+  --ring: 0 0 0 3px rgb(18 18 20 / 0.14);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: light;
 }
 
-/* Dark: deep graphite surfaces stepping up in lightness, light actions, a brighter red. */
+/* Dark: the darkroom. Near-black ground, graphite surfaces, and the safelight red carries the main action. */
 :root[data-theme="dark"] {
-  --bg: #0c0c0e;
-  --surface: #141417;
-  --surface-2: #1b1b1f;
-  --surface-3: #26262c;
-  --border: #25252b;
-  --border-strong: #37373f;
-  --text: #ededf0;
-  --muted: #a3a3ae;
-  --faint: #8a8a96;
+  --bg: #0e0e10;
+  --surface: #151518;
+  --surface-2: #1c1c20;
+  --surface-3: #27272d;
+  --border: #232328;
+  --border-strong: #35353d;
+  --text: #ececf0;
+  --muted: #a0a0ab;
+  --faint: #858590;
 
-  --accent: #ededf0;
-  --accent-hover: #ffffff;
-  --accent-soft: rgb(255 255 255 / 0.06);
-  --on-accent: #0f0f12;
+  --accent: #e63535;
+  --accent-hover: #f04545;
+  --accent-soft: rgb(255 71 71 / 0.12);
+  --on-accent: #ffffff;
+  --dots: rgb(255 255 255 / 0.07);
 
-  --brand: #f2555a;
-  --brand-soft: rgb(242 85 90 / 0.14);
-  --live: #f2555a;
-  --live-hover: #ff6b70;
-  --live-soft: rgb(242 85 90 / 0.14);
+  --brand: #ff4747;
+  --brand-soft: rgb(255 71 71 / 0.14);
+  --live: #e63535;
+  --live-hover: #f04545;
+  --live-soft: rgb(255 71 71 / 0.14);
   --warn: #f5a524;
   --ok: #3dd68c;
   --ok-soft: rgb(61 214 140 / 0.12);
@@ -144,7 +161,7 @@
   --shadow-md: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px -6px rgb(0 0 0 / 0.5);
   --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.4), 0 24px 56px -10px rgb(0 0 0 / 0.65);
   --shadow-xl: 0 30px 90px -10px rgb(0 0 0 / 0.75);
-  --ring: 0 0 0 3px rgb(255 255 255 / 0.2);
+  --ring: 0 0 0 3px rgb(255 71 71 / 0.35);
   color-scheme: dark;
 }
 

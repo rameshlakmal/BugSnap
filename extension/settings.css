@@ -151,3 +151,7 @@ body.offline .needs-server .lead::after { content: " · Start the server to chan
 .tool-field small { font-size: 12px; color: var(--faint); }
 .tool-msg { align-self: center; font-size: 13px; color: var(--muted); }
 .tool-msg.bad { color: var(--live); }
+
+/* No visible page scrollbar */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
