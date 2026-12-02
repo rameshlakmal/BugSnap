@@ -87,7 +87,7 @@
       <aside class="side">
         <div class="alert" id="alert" role="alert" hidden><span class="icon" data-icon="warning-circle"></span><span id="alertText"></span><button type="button" class="btn sm" id="retry" hidden>Retry</button></div>
         <!-- "Create a [Link to share | GitHub issue]", from the BugSnap server (the player's panel) -->
-        <div class="panel-wait" id="panelWait"><span class="icon" data-icon="spinner-gap"></span><span>Saving the screenshot…</span></div>
+        <div class="panel-wait" id="panelWait"><svg class="bs-loader" viewBox="0 0 128 128" aria-hidden="true"><path class="f" pathLength="100" d="M98 58.2V78a20 20 0 0 1-20 20H50a20 20 0 0 1-20-20V50a20 20 0 0 1 20-20h19.8"/><circle class="d" cx="94" cy="34" r="12"/></svg><span>Saving the screenshot…</span></div>
         <iframe class="panel" id="panel" title="Share or report" allow="clipboard-write; clipboard-read" hidden></iframe>
         <!-- Older side form, kept hidden: its fields still feed the first save. -->
         <form id="form" class="form" hidden>
@@ -116,7 +116,7 @@
       </aside>
     </main>
 
-    <div class="gh-layer" id="ghLayer" hidden><span class="gh-layer-spin"><span class="icon" data-icon="spinner-gap"></span></span></div>
+    <div class="gh-layer" id="ghLayer" hidden><span class="gh-layer-spin"><svg class="bs-loader" viewBox="0 0 128 128" aria-hidden="true"><path class="f" pathLength="100" d="M98 58.2V78a20 20 0 0 1-20 20H50a20 20 0 0 1-20-20V50a20 20 0 0 1 20-20h19.8"/><circle class="d" cx="94" cy="34" r="12"/></svg></span></div>
 
     <textarea class="text-input" id="textInput" rows="1" spellcheck="false" aria-label="Text" hidden></textarea>
     <!-- Style bar for the selected (or edited) text: size, bold, text colour, background -->

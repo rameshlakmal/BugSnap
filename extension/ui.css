@@ -319,3 +319,14 @@ body {
 .theme-toggle .icon { width: 18px; height: 18px; }
 /* Colour changes glide when switching themes, but never on first paint */
 html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after { transition: background-color .25s ease, border-color .25s ease, color .2s ease !important; }
+
+/* Brand loader: the logo's frame draws itself, the red dot pops in, then both clear and it starts again.
+   <svg class="bs-loader" viewBox="0 0 128 128" aria-hidden="true"><path class="f" pathLength="100" d="M98 58.2V78a20 20 0 0 1-20 20H50a20 20 0 0 1-20-20V50a20 20 0 0 1 20-20h19.8"/><circle class="d" cx="94" cy="34" r="12"/></svg>
+   Add .tile for the dark logo tile behind it (loading screens). With reduced motion it simply shows the logo. */
+.bs-loader { display: block; width: 28px; height: 28px; flex: none; overflow: visible; color: var(--text); }
+.bs-loader .t { fill: #151518; }
+.bs-loader.tile { color: #fff; }
+.bs-loader .f { fill: none; stroke: currentColor; stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100 100; animation: bs-draw 1.8s cubic-bezier(.65, 0, .35, 1) infinite; }
+.bs-loader .d { fill: #ff4747; transform-box: fill-box; transform-origin: center; animation: bs-dot 1.8s cubic-bezier(.34, 1.56, .64, 1) infinite; }
+@keyframes bs-draw { 0% { stroke-dashoffset: 100; } 50%, 78% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -100; } }
+@keyframes bs-dot { 0%, 42% { transform: scale(0); } 56%, 80% { transform: scale(1); } 92%, 100% { transform: scale(0); } }
