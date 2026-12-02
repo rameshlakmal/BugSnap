@@ -29,7 +29,7 @@
     listeners.forEach((fn) => fn(theme, pref));
   }
 
-  function take(next, save) {
+  function take(next, save, how) {
     if (!valid(next) || next === pref) return;
     pref = next;
     if (save) {
@@ -39,19 +39,65 @@
         /* storage blocked */
       }
     }
-    apply();
+    animate(apply, how);
+  }
+
+  // Switching themes: the new one spreads out in a circle from where you clicked. Pages and
+  // frames that follow a change made elsewhere fade across instead. Reduced motion: instant.
+  let point = null;
+  addEventListener('pointerdown', (e) => (point = { x: e.clientX, y: e.clientY, t: Date.now() }), true);
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  function animate(change, how) {
+    const before = root.dataset.theme;
+    const after = pref === 'system' ? (mq.matches ? 'dark' : 'light') : pref;
+    if (!how || before === after || still.matches || document.hidden || !document.startViewTransition) {
+      if (how && before !== after && !still.matches) {
+        root.classList.add('theme-anim');
+        setTimeout(() => root.classList.remove('theme-anim'), 450);
+      }
+      return change();
+    }
+    if (!document.getElementById('bs-theme-vt')) {
+      const st = document.createElement('style');
+      st.id = 'bs-theme-vt';
+      st.textContent =
+        '::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}' +
+        'html.bs-vt-fade::view-transition-new(root){animation:bs-vt-in .32s ease both}' +
+        '@keyframes bs-vt-in{from{opacity:0}}';
+      document.head.append(st);
+    }
+    const reveal = how === 'reveal';
+    root.classList.toggle('bs-vt-fade', !reveal);
+    const vt = document.startViewTransition(change);
+    vt.finished.finally(() => root.classList.remove('bs-vt-fade'));
+    if (!reveal) return;
+    // From the click (or the focused control, for the keyboard), out to the farthest corner.
+    let { x, y } = point && Date.now() - point.t < 1500 ? point : { x: innerWidth / 2, y: innerHeight / 2 };
+    if (!point || Date.now() - point.t >= 1500) {
+      const f = document.activeElement && document.activeElement !== document.body && document.activeElement.getBoundingClientRect();
+      if (f && f.width) ({ x, y } = { x: f.left + f.width / 2, y: f.top + f.height / 2 });
+    }
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    vt.ready
+      .then(() =>
+        root.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+          { duration: 560, easing: 'cubic-bezier(.65, 0, .35, 1)', pseudoElement: '::view-transition-new(root)' },
+        ),
+      )
+      .catch(() => {});
   }
 
   apply();
-  mq.addEventListener('change', () => pref === 'system' && apply());
-  window.addEventListener('storage', (e) => e.key === KEY && !valid(forced) && take(e.newValue || 'system', false));
+  mq.addEventListener('change', () => pref === 'system' && animate(apply, 'fade'));
+  window.addEventListener('storage', (e) => e.key === KEY && !valid(forced) && take(e.newValue || 'system', false, 'fade'));
   // On the BugSnap server pages, the extension's content script shares the extension's choice.
   window.addEventListener('message', (e) => {
-    if (e.source === window && e.data && e.data.source === 'bugsnap-ext' && e.data.type === 'theme' && !valid(forced)) take(e.data.theme, true);
+    if (e.source === window && e.data && e.data.source === 'bugsnap-ext' && e.data.type === 'theme' && !valid(forced)) take(e.data.theme, true, 'fade');
   });
   if (ext && !valid(forced)) {
     chrome.storage.local.get('theme').then((r) => r && valid(r.theme) && take(r.theme, true)).catch(() => {});
-    chrome.storage.onChanged.addListener((c, area) => area === 'local' && c.theme && take(c.theme.newValue || 'system', true));
+    chrome.storage.onChanged.addListener((c, area) => area === 'local' && c.theme && take(c.theme.newValue || 'system', true, 'fade'));
   }
 
   window.BugSnapTheme = {
@@ -65,9 +111,7 @@
     },
     set(next) {
       if (!valid(next)) return;
-      root.classList.add('theme-anim');
-      setTimeout(() => root.classList.remove('theme-anim'), 450);
-      take(next, true);
+      take(next, true, 'reveal');
       if (ext) chrome.storage.local.set({ theme: next }).catch(() => {});
       // The extension's content script passes it to the extension (and the other way round).
       try {
