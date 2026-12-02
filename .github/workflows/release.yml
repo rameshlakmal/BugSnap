@@ -1,0 +1,36 @@
+# Publishes a release when you push a version tag:
+#   1. set "version" in extension/manifest.json (e.g. 1.8.0) and commit
+#   2. git tag v1.8.0 && git push origin v1.8.0
+# The release gets two downloads:
+#   bugsnap-<version>.zip            everything needed to install (run setup.cmd or setup.sh)
+#   bugsnap-extension-<version>.zip  just the browser extension (for Load unpacked, or the Chrome Web Store)
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the extension version
+        run: |
+          v="$(node -p "require('./extension/manifest.json').version")"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME but extension/manifest.json says $v"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Build the downloads
+        run: |
+          mkdir -p dist
+          # git archive leaves out what .gitattributes marks export-ignore (tests, CI, design references).
+          git archive --format=zip --prefix="bugsnap-$VERSION/" -o "dist/bugsnap-$VERSION.zip" HEAD
+          (cd extension && zip -qr "../dist/bugsnap-extension-$VERSION.zip" . -x '.*')
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt)
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "BugSnap $VERSION" --generate-notes

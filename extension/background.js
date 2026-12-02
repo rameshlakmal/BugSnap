@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   serverUrl: 'http://localhost:4800',
   uploadToken: '',
   reporterName: '',
-  captureLocation: true,
+  captureLocation: false,
 };
 
 const HOOK_SCRIPT_ID = 'screenrec-page-hook';

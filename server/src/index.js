@@ -63,12 +63,50 @@ await auth.load();
 const app = express();
 app.disable('x-powered-by');
 
-// The extension calls this API from a chrome-extension:// origin.
-app.use('/api', (req, res, next) => {
-  res.set('Access-Control-Allow-Origin', '*');
-  res.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-  res.set('Access-Control-Allow-Headers', 'Content-Type, X-Upload-Token');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
+// Who may call this server from a browser. A website you visit can send requests to
+// http://localhost:4800 too, and they arrive from 127.0.0.1 like your own, so the address alone
+// proves nothing. Only BugSnap's own pages (this origin) and the browser extension
+// (chrome-extension://) get in; everything else with an Origin header is refused.
+const loopbackBind = ['127.0.0.1', '::1', 'localhost'].includes(config.host);
+const ownHosts = new Set([`localhost:${config.port}`, `127.0.0.1:${config.port}`, `[::1]:${config.port}`]);
+try {
+  ownHosts.add(new URL(config.publicBaseUrl).host);
+} catch {
+  /* bad PUBLIC_BASE_URL: the defaults still work */
+}
+for (const h of (process.env.ALLOWED_HOSTS || '').split(',').map((s) => s.trim()).filter(Boolean)) ownHosts.add(h);
+const extensionOrigin = (o) => /^(chrome|moz)-extension:\/\/[a-z0-9-]+$/i.test(o);
+const ownOrigin = (o, req) => {
+  try {
+    return new URL(o).host === req.get('host') && ownHosts.has(req.get('host'));
+  } catch {
+    return false;
+  }
+};
+app.use((req, res, next) => {
+  // DNS rebinding: a site whose name points at 127.0.0.1 still sends its own name as Host.
+  if (loopbackBind && !ownHosts.has(String(req.get('host') || '').toLowerCase())) return res.status(403).type('text').send('Unknown host');
+  const origin = req.get('origin');
+  const safe = req.method === 'GET' || req.method === 'HEAD';
+  if (origin && !extensionOrigin(origin) && !ownOrigin(origin, req) && (!safe || req.path.startsWith('/api'))) {
+    return res.status(403).json({ error: 'Requests from other websites are not allowed' });
+  }
+  if (origin && extensionOrigin(origin) && req.path.startsWith('/api')) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, X-Upload-Token');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+  }
+  next();
+});
+// Pages of this server can't be framed by other sites (clickjacking), and don't leak their URL.
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'same-origin');
+  // ?embed= views sit inside the extension's capture dialog, which itself sits on the page you
+  // were testing, so every site is an ancestor there. They need a recording's unguessable id.
+  if (!('embed' in req.query)) res.set('Content-Security-Policy', "frame-ancestors 'self' chrome-extension: moz-extension:");
   next();
 });
 

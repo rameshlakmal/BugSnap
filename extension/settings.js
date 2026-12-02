@@ -6,7 +6,7 @@ const I = globalThis.ScreenRecIcons || {};
 const paint = (scope = document) => scope.querySelectorAll('[data-icon]').forEach((el) => (el.innerHTML = I[el.dataset.icon] || ''));
 paint();
 
-const DEFAULTS = { serverUrl: 'http://localhost:4800', uploadToken: '', reporterName: '', captureLocation: true };
+const DEFAULTS = { serverUrl: 'http://localhost:4800', uploadToken: '', reporterName: '', captureLocation: false };
 let prefs = { ...DEFAULTS };
 let server = DEFAULTS.serverUrl;
 

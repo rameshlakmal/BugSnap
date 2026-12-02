@@ -1,0 +1,73 @@
+# Checks every push and pull request: the server's end-to-end test, the mock tests for Drive and
+# the issue trackers, the install scripts, and that the extension and server copies stay in sync.
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: npm ci --no-audit --no-fund
+      - name: Known vulnerabilities in dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Start a throwaway server
+        run: |
+          mkdir -p "$RUNNER_TEMP/data"
+          PORT=4813 DATA_DIR="$RUNNER_TEMP/data" node src/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4813/healthz && break; sleep 1; done
+      - run: BASE_URL=http://localhost:4813 node test/smoke.js
+      - run: node test/drive-mock.js
+      - run: node test/integrations-mock.js
+      - name: Server log
+        if: always()
+        run: cat "$RUNNER_TEMP/server.log" || true
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shared files are identical in the extension and the server
+        run: |
+          set -e
+          cmp extension/library.js server/public/library.js
+          cmp extension/library.css server/public/library.css
+          cmp extension/lib/theme.js server/public/theme.js
+          cmp extension/lib/tooltip.js server/public/tooltip.js
+          diff <(tail -n +12 extension/ui.css) <(tail -n +12 server/public/tokens.css)
+      - name: Extension manifest is valid JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json','utf8'))"
+      - name: Install scripts parse
+        run: |
+          bash -n setup.sh
+          bash -n server/deploy/setup.sh
+          shellcheck -S error setup.sh server/deploy/*.sh
+
+  setup-script:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: setup.sh --check runs on a clean machine
+        run: ./setup.sh --check

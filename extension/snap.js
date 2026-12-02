@@ -1083,7 +1083,7 @@ function marksChanged() {
 
 async function settings() {
   const { settings: s } = await chrome.storage.local.get('settings');
-  return { serverUrl: 'http://localhost:4800', uploadToken: '', reporterName: '', captureLocation: true, ...(s || {}) };
+  return { serverUrl: 'http://localhost:4800', uploadToken: '', reporterName: '', captureLocation: false, ...(s || {}) };
 }
 
 async function call(method, pathPart, body, headers = {}) {

@@ -397,7 +397,16 @@ export class Integrations {
     const prev = this.saved[name];
     // Keep the saved token when only other fields change (the token field is left empty).
     const merged = { ...input };
-    if (!merged.token && prev?.token && name !== 'slack') merged.token = prev.token;
+    // ...but only for the same address: a saved token is never sent to a different site.
+    const origin = (u) => {
+      try {
+        return new URL(trimUrl(u)).origin;
+      } catch {
+        return null;
+      }
+    };
+    const sameSite = name === 'jira' ? origin(merged.site) === origin(prev?.site) : name === 'gitlab' ? origin(merged.baseUrl || 'https://gitlab.com') === origin(prev?.baseUrl) : true;
+    if (!merged.token && prev?.token && name !== 'slack' && sameSite) merged.token = prev.token;
     if (name === 'slack' && !merged.webhook && prev?.webhook) merged.webhook = prev.webhook;
     const saved = await this.tool(name).connect(merged);
     this.saved[name] = { ...saved, defaults: prev?.defaults || {} };

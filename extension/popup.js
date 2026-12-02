@@ -1,4 +1,4 @@
-const DEFAULTS = { serverUrl: 'http://localhost:4800', uploadToken: '', reporterName: '', captureLocation: true };
+const DEFAULTS = { serverUrl: 'http://localhost:4800', uploadToken: '', reporterName: '', captureLocation: false };
 const $ = (id) => document.getElementById(id);
 let timer;
 let lastUrl = '';
