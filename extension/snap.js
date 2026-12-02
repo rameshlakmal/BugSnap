@@ -1349,6 +1349,8 @@ window.addEventListener('message', async (e) => {
       chrome.runtime.sendMessage({ type: 'settings:open', section: m.section }).catch(() => {});
     } else if (m.type === 'created' && m.kind === 'link') {
       chrome.runtime.sendMessage({ type: 'snap:saved', id: rid, viewerUrl, shareUrl: m.url, title: $('title').value }).catch(() => {});
+    } else if (m.type === 'queued' && m.job) {
+      chrome.runtime.sendMessage({ type: 'job:watch', job: { ...m.job, recording: rid } }).catch(() => {});
     } else if (m.type === 'created' && m.issue?.number) {
       toast(`Issue #${m.issue.number} created`);
     } else if (m.type === 'close') {

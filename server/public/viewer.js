@@ -244,6 +244,7 @@ async function load() {
   render();
   hideBootWhenShown();
   if (needsPoll()) poll();
+  checkJobs();
   const tab = location.hash.slice(1);
   document.querySelector(`[data-tab="${CSS.escape(tab)}"]`)?.click();
   const t = Number(params.get('t'));
@@ -2651,7 +2652,7 @@ if (!driveMode) {
 // The frame at the current moment becomes a screenshot (in All recordings, editable, shareable),
 // linked to this recording and moment. Its image goes inline into this recording's GitHub issues.
 
-function frameToast(state, text, actions = []) {
+function frameToast(state, text, actions = [], stay = false) {
   let el = $('frameToast');
   if (!el) {
     el = h('div', { class: 'frame-toast', id: 'frameToast', role: 'status', 'aria-live': 'polite' });
@@ -2662,7 +2663,7 @@ function frameToast(state, text, actions = []) {
   el.replaceChildren(icon(state === 'busy' ? 'spinner-gap' : state === 'error' ? 'warning-circle' : 'check'), h('span', { class: 'ft-text' }, text), ...actions);
   el.hidden = false;
   el.classList.remove('out');
-  if (state !== 'busy') {
+  if (state !== 'busy' && !stay) {
     frameToast.timer = setTimeout(() => {
       el.classList.add('out');
       setTimeout(() => (el.hidden = true), 200);
@@ -3017,27 +3018,6 @@ async function tlWrite() {
   }
 }
 
-async function tlSend() {
-  const tool = tl.tool;
-  const info = TOOL_INFO[tool];
-  if (!tl.status?.[tool]?.connected) return openToolSettings();
-  const target = [...tl.target][0] || '';
-  if (info.target && !target) throw new Error(`Choose a ${info.target.toLowerCase()}.`);
-  if (!$('tTitle').value.trim()) throw new Error('Add a title.');
-  const extra = tool === 'jira' ? { issueType: [...tl.type][0] || '' } : tool === 'gitlab' ? { labels: $('tLabels').value.trim() } : {};
-  const sent = await tlJson('POST', `/api/recordings/${encodeURIComponent(id)}/send/${tool}`, { target, title: $('tTitle').value.trim(), body: $('tBody').value, extra });
-  // Remember the choices for next time.
-  tl.status[tool].defaults = { ...(tl.status[tool].defaults || {}), target, ...(extra.issueType ? { issueType: extra.issueType } : {}) };
-  $('crToolFields').hidden = true;
-  $('crToolDone').hidden = false;
-  $('tDoneTitle').textContent = info.done;
-  $('tDoneSub').textContent = [sent.label, sent.title].filter(Boolean).join(' · ');
-  $('tDoneOpen').hidden = !sent.url;
-  $('tDoneOpen').onclick = () => crOpenTab(sent.url);
-  crFooterForTool();
-  tellParent({ type: 'created', kind: tool, url: sent.url || sent.link });
-}
-
 if (!driveMode) {
   $('crToolConnect').addEventListener('click', openToolSettings);
   $('tWrite').addEventListener('click', tlWrite);
@@ -3292,30 +3272,6 @@ function crFlushParent() {
   });
 }
 
-/** Cut the video to the kept part (if the bar was moved), then reload what the cut changed. */
-async function crApplyTrim() {
-  if (!isRecording() || !crTrimmed()) return;
-  crBusy('Trimming…');
-  crVideo.pause();
-  const res = await fetch(`/api/recordings/${encodeURIComponent(id)}/trim`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ start: cr.start, end: cr.end }),
-  }).catch(() => null);
-  const body = res ? await res.json().catch(() => ({})) : {};
-  if (!res || !res.ok) throw new Error(body.error || "Couldn't trim the video. Is the server running?");
-  const fresh = await fetchRecording();
-  if (fresh) rec = fresh;
-  render();
-  crMedia();
-  // The issue text came from the untrimmed steps: rebuild it unless it was written or edited.
-  if (cr.ghReady && !ghBodyEdited && !reportDirty && !rec.report?.markdown) {
-    const title = $('ghTitle').value;
-    fillGhFromMarkdown(buildReport(), title);
-    $('ghTitle').value = title;
-  }
-}
-
 /** "Create", or what the chosen tool does ("Send to Slack"). */
 const crCreateLabel = () => TOOL_INFO[crKind()]?.create || 'Create';
 
@@ -3341,43 +3297,145 @@ function crOpenTab(url) {
   else window.open(url, '_blank', 'noopener');
 }
 
+/** What the GitHub form will create (the issue text stays on the server until it is sent). */
+function ghPayload() {
+  return {
+    repo: [...ghState.repo][0],
+    title: $('ghTitle').value,
+    body: $('ghBody').value,
+    labels: [...ghState.labels],
+    assignees: [...ghState.assignees],
+    milestone: [...ghState.milestone][0] || null,
+    projects: boardsPayload(),
+  };
+}
+
+/** What the Jira / GitLab / Slack / Notion form will send; throws when something is missing. */
+function tlPayload() {
+  const tool = tl.tool;
+  const info = TOOL_INFO[tool];
+  const target = [...tl.target][0] || '';
+  if (info.target && !target) throw new Error(`Choose a ${info.target.toLowerCase()}.`);
+  if (!$('tTitle').value.trim()) throw new Error('Add a title.');
+  const extra = tool === 'jira' ? { issueType: [...tl.type][0] || '' } : tool === 'gitlab' ? { labels: $('tLabels').value.trim() } : {};
+  // Remember the choices for next time.
+  tl.status[tool].defaults = { ...(tl.status[tool].defaults || {}), target, ...(extra.issueType ? { issueType: extra.issueType } : {}) };
+  return { target, title: $('tTitle').value.trim(), body: $('tBody').value, extra };
+}
+
+/** Hand the work to the server: it cuts the video and creates the issue after this dialog closes. */
+async function crQueue(kind, payload, title) {
+  const trim = isRecording() && crTrimmed() ? { start: cr.start, end: cr.end } : null;
+  if (!payload && !trim) return null;
+  return ghJson(`/api/recordings/${encodeURIComponent(id)}/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: payload ? kind : 'trim', trim, payload, title }),
+  });
+}
+
 async function crCreate() {
   if (cr.busy) return;
   crError('');
   const kind = crKind();
-  if (kind === 'github') {
-    ghError('');
-    const missing = ghMissing();
-    if (missing) return ghError(missing);
-  }
   try {
-    crBusy(kind === 'github' ? 'Creating…' : TOOL_INFO[kind] ? 'Sending…' : 'Creating link…');
-    await crFlushParent();
-    await crApplyTrim();
+    let payload = null;
     if (kind === 'github') {
-      crBusy('Creating issue…');
-      await submitGitHub();
-      return;
-    }
-    if (TOOL_INFO[kind]) {
+      ghError('');
+      const missing = ghMissing();
+      if (missing) return ghError(missing);
+      payload = ghPayload();
+    } else if (TOOL_INFO[kind]) {
       tlError('');
-      await crSaveDetails();
-      await tlSend().catch((err) => tlError(err.message));
+      if (!tl.status?.[kind]?.connected) return openToolSettings();
+      try {
+        payload = tlPayload();
+      } catch (err) {
+        return tlError(err.message);
+      }
+    }
+    crBusy(payload ? 'Sending…' : 'Creating link…');
+    await crFlushParent();
+    await crSaveDetails().catch(() => {});
+    if (!payload) {
+      // A link: it was reserved when the dialog opened, so it can be copied now; a cut follows.
+      await ensurePublicLink();
+      const url = shareLink();
+      await copyText(url);
+      await crQueue('trim', null);
+      crOpenTab(url);
+      tellParent({ type: 'created', kind: 'link', url });
+      closeCreate();
       return;
     }
-    crBusy('Creating link…');
-    await crSaveDetails();
-    await ensurePublicLink();
-    const url = shareLink();
-    await copyText(url);
-    crOpenTab(url);
-    tellParent({ type: 'created', kind: 'link', url });
+    const job = await crQueue(kind, payload, payload.title);
+    tellParent({ type: 'queued', job: { ...job, recording: id } });
     closeCreate();
+    if (!embedded) watchJob(job);
   } catch (err) {
     crError(err.message);
   } finally {
     crBusy('');
   }
+}
+
+const JOB_NAME = { github: 'GitHub issue', jira: 'Jira issue', gitlab: 'GitLab issue', slack: 'Slack message', notion: 'Notion page', trim: 'trim' };
+
+/** The outcome of a background job, in words. */
+function jobText(job) {
+  const what = JOB_NAME[job.kind] || 'it';
+  if (job.status === 'failed') return `Couldn't create the ${what}: ${job.error}`;
+  if (job.status !== 'done') return job.step === 'trim' ? 'Trimming the video…' : `Creating the ${what}…`;
+  if (job.kind === 'github' && job.result?.number) return `Issue #${job.result.number} created`;
+  if (job.kind === 'slack') return 'Sent to Slack';
+  return `${what[0].toUpperCase()}${what.slice(1)} created`;
+}
+
+/** On the player itself (no extension around it): follow a job and say how it went. */
+async function watchJob(job) {
+  if (!job || job.kind === 'trim') return;
+  frameToast('busy', jobText(job));
+  for (let tries = 0; tries < 60 && job.status !== 'done' && job.status !== 'failed'; tries++) {
+    const next = await ghJson(`/api/recordings/${encodeURIComponent(id)}/jobs/${job.id}?wait=20`).catch(() => null);
+    if (next) job = next;
+    else await new Promise((r) => setTimeout(r, 2000));
+  }
+  showJob(job);
+  const fresh = await fetchRecording().catch(() => null);
+  if (fresh) {
+    rec = fresh;
+    render();
+  }
+}
+
+function showJob(job) {
+  if (job.status === 'done') {
+    const open = job.result?.url ? [h('button', { type: 'button', class: 'ft-btn', onclick: () => crOpenTab(job.result.url) }, 'Open')] : [];
+    return frameToast('done', jobText(job), open);
+  }
+  if (job.status !== 'failed') return frameToast('busy', jobText(job));
+  const retry = h('button', { type: 'button', class: 'ft-btn' }, 'Try again');
+  retry.onclick = async () => {
+    const again = await ghJson(`/api/recordings/${encodeURIComponent(id)}/jobs/${job.id}/retry`, { method: 'POST' }).catch((err) => ({ ...job, error: err.message }));
+    if (again.status === 'failed') return showJob(again);
+    watchJob(again);
+  };
+  const dismiss = h('button', { type: 'button', class: 'ft-btn' }, 'Dismiss');
+  dismiss.onclick = () => {
+    fetch(`/api/recordings/${encodeURIComponent(id)}/jobs/${job.id}`, { method: 'DELETE' }).catch(() => {});
+    $('frameToast').hidden = true;
+  };
+  frameToast('error', jobText(job), [retry, dismiss], true);
+}
+
+/** Opening a recording: say if something created from it failed, or is still on its way. */
+async function checkJobs() {
+  if (driveMode || embedded || !rec) return;
+  const list = await ghJson(`/api/recordings/${encodeURIComponent(id)}/jobs`).catch(() => []);
+  const job = list.find((j) => j.kind !== 'trim' && (j.status === 'failed' || j.status === 'queued' || j.status === 'running'));
+  if (!job) return;
+  if (job.status === 'failed') showJob(job);
+  else watchJob(job);
 }
 
 function crKeys(e) {

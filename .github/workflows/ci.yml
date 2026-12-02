@@ -53,6 +53,8 @@ jobs:
           diff <(tail -n +12 extension/ui.css) <(tail -n +12 server/public/tokens.css)
       - name: Extension manifest is valid JSON
         run: node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json','utf8'))"
+      - name: Extension service worker parses as a module
+        run: node --input-type=module --check < extension/background.js
       - name: Install scripts parse
         run: |
           bash -n setup.sh

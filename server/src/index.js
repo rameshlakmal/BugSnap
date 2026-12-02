@@ -1,4 +1,5 @@
 import { redactEvents, redactMeta } from './redact.js';
+import { Jobs, publicJob } from './jobs.js';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
@@ -970,26 +971,31 @@ app.get('/api/recordings/:id/github/draft', localOrToken, async (req, res, next)
   }
 });
 
+/** Create the GitHub issue for a recording (also run by a background job). */
+async function createIssueFor(id, payload = {}) {
+  const record = await withPublicLink(await storage.get(id));
+  // Screenshots (and frames captured from a recording) go into the issue as images, not links.
+  const images = await issueImages(record, { wait: true });
+  // A body written before the public link existed still has the local one: swap it in.
+  const local = viewerUrl(record.id);
+  const body = String(payload.body || '').split(local).join(linkOf(record));
+  const { nodeId, ...issue } = await github.createIssue({ ...payload, body: withImages(body, images) });
+  await github.setDefaultRepo(issue.repo);
+  // Boards are set right after the issue exists (GitHub cannot do both in one call).
+  const picked = Array.isArray(payload.projects) ? payload.projects : [];
+  const boards = picked.length && nodeId ? await github.addToProjects(nodeId, picked) : [];
+  // Boards used for this issue are picked again (and listed first) next time.
+  await github.setBoardPrefs(issue.repo, { boards: picked.map((b) => b?.projectId), values: Object.fromEntries(picked.map((b) => [b?.projectId, b?.values])) }).catch(() => {});
+  const saved = await storage.updateWith(record.id, (r) => {
+    r.github = [issue, ...(r.github || [])].slice(0, 10);
+  });
+  if (saved.drive?.status === 'done' && drive.connected) queueManifestRefresh(saved.id);
+  return { ...issue, boards };
+}
+
 app.post('/api/recordings/:id/github', localOrToken, express.json({ limit: '128kb' }), async (req, res, next) => {
   try {
-    const record = await withPublicLink(await storage.get(req.params.id));
-    // Screenshots (and frames captured from a recording) go into the issue as images, not links.
-    const images = await issueImages(record, { wait: true });
-    // A body written before the public link existed still has the local one: swap it in.
-    const local = viewerUrl(record.id);
-    const body = String(req.body?.body || '').split(local).join(linkOf(record));
-    const { nodeId, ...issue } = await github.createIssue({ ...(req.body || {}), body: withImages(body, images) });
-    await github.setDefaultRepo(issue.repo);
-    // Boards are set right after the issue exists (GitHub cannot do both in one call).
-    const picked = Array.isArray(req.body?.projects) ? req.body.projects : [];
-    const boards = picked.length && nodeId ? await github.addToProjects(nodeId, picked) : [];
-    // Boards used for this issue are picked again (and listed first) next time.
-    await github.setBoardPrefs(issue.repo, { boards: picked.map((b) => b?.projectId), values: Object.fromEntries(picked.map((b) => [b?.projectId, b?.values])) }).catch(() => {});
-    const saved = await storage.updateWith(record.id, (r) => {
-      r.github = [issue, ...(r.github || [])].slice(0, 10);
-    });
-    if (saved.drive?.status === 'done' && drive.connected) queueManifestRefresh(saved.id);
-    res.status(201).json({ ...issue, boards });
+    res.status(201).json(await createIssueFor(req.params.id, req.body || {}));
   } catch (err) {
     next(err);
   }
@@ -1072,23 +1078,27 @@ app.get('/api/recordings/:id/draft', localOrToken, async (req, res, next) => {
   }
 });
 
+/** Send a recording to Jira, GitLab, Slack or Notion (also run by a background job). */
+async function sendFor(id, tool, payload = {}) {
+  const record = await withPublicLink(await storage.get(id));
+  const link = linkOf(record);
+  // A description written before the public link existed still has the local one: swap it in.
+  let markdown = String(payload.body || '').split(viewerUrl(record.id)).join(link);
+  // Notion shows images from their Drive address; Jira and GitLab get the files themselves.
+  if (tool === 'notion') markdown = withImages(markdown, await issueImages(record, { wait: true }));
+  const images = tool === 'jira' || tool === 'gitlab' ? await localImages(record) : [];
+  const title = String(payload.title || '').trim() || record.meta?.title || 'Bug report';
+  const result = await integrations.send(tool, { target: String(payload.target || ''), title, markdown, images, link, extra: payload.extra || {} });
+  const entry = { tool, ...result, title, at: new Date().toISOString() };
+  await storage.updateWith(record.id, (r) => {
+    r.sent = [entry, ...(r.sent || [])].slice(0, 20);
+  });
+  return { ...entry, link };
+}
+
 app.post('/api/recordings/:id/send/:tool', localOrToken, express.json({ limit: '128kb' }), async (req, res, next) => {
   try {
-    const tool = req.params.tool;
-    const record = await withPublicLink(await storage.get(req.params.id));
-    const link = linkOf(record);
-    // A description written before the public link existed still has the local one: swap it in.
-    let markdown = String(req.body?.body || '').split(viewerUrl(record.id)).join(link);
-    // Notion shows images from their Drive address; Jira and GitLab get the files themselves.
-    if (tool === 'notion') markdown = withImages(markdown, await issueImages(record, { wait: true }));
-    const images = tool === 'jira' || tool === 'gitlab' ? await localImages(record) : [];
-    const title = String(req.body?.title || '').trim() || record.meta?.title || 'Bug report';
-    const result = await integrations.send(tool, { target: String(req.body?.target || ''), title, markdown, images, link, extra: req.body?.extra || {} });
-    const entry = { tool, ...result, title, at: new Date().toISOString() };
-    await storage.updateWith(record.id, (r) => {
-      r.sent = [entry, ...(r.sent || [])].slice(0, 20);
-    });
-    res.status(201).json({ ...entry, link });
+    res.status(201).json(await sendFor(req.params.id, req.params.tool, req.body || {}));
   } catch (err) {
     next(err);
   }
@@ -1263,20 +1273,20 @@ function videoOffset(record, ev) {
   return Math.max(0, (ts - record.startedAt - paused) / 1000);
 }
 
-app.post('/api/recordings/:id/trim', localOrToken, express.json({ limit: '8kb' }), async (req, res, next) => {
-  const { id } = req.params;
-  if (trimming.has(id)) return res.status(409).json({ error: 'Already trimming this recording' });
+/** Cut a recording to start–end seconds (also run by a background job). */
+async function trimRecording(id, { start: from, end: to } = {}) {
+  if (trimming.has(id)) throw Object.assign(new Error('Already trimming this recording'), { status: 409 });
   trimming.add(id);
   const tmp = storage.file(id, 'video.trim.webm');
   try {
     const record = await storage.get(id);
     const inPath = storage.videoPath(id);
-    if (record.type === 'screenshot' || record.status !== 'ready' || !inPath) return res.status(409).json({ error: 'Only finished recordings can be trimmed' });
+    if (record.type === 'screenshot' || record.status !== 'ready' || !inPath) throw Object.assign(new Error('Only finished recordings can be trimmed'), { status: 409 });
     const total = (record.durationMs || 0) / 1000;
-    const start = Math.max(0, Number(req.body?.start) || 0);
-    const end = Math.min(total || Infinity, Number(req.body?.end) || total);
-    if (!(end - start >= 0.5)) return res.status(400).json({ error: 'Keep at least half a second' });
-    if (start < 0.05 && end > total - 0.05) return res.json({ id, durationMs: record.durationMs, trimmed: false });
+    const start = Math.max(0, Number(from) || 0);
+    const end = Math.min(total || Infinity, Number(to) || total);
+    if (!(end - start >= 0.5)) throw Object.assign(new Error('Keep at least half a second'), { status: 400 });
+    if (start < 0.05 && end > total - 0.05) return { id, durationMs: record.durationMs, trimmed: false };
 
     await trimVideo({ ffmpegPath: config.ffmpegPath, inPath, outPath: tmp, posterPath: storage.file(id, 'poster.jpg'), start, end });
     // Windows may refuse to replace a file that is being streamed: retry briefly.
@@ -1335,12 +1345,120 @@ app.post('/api/recordings/:id/trim', localOrToken, express.json({ limit: '8kb' }
     console.log(`[trim ${id}] kept ${clock(start)}–${clock(end)} (${(durationMs / 1000).toFixed(1)}s)`);
     // The share link stays the same; Drive gets the new video.
     if (drive.connected && saved.drive?.videoId) queueDriveUpload(id);
-    res.json({ id, durationMs, trimmed: true });
+    return { id, durationMs, trimmed: true };
   } catch (err) {
     await fsp.rm(tmp, { force: true }).catch(() => {});
-    next(err);
+    throw err;
   } finally {
     trimming.delete(id);
+  }
+}
+
+app.post('/api/recordings/:id/trim', localOrToken, express.json({ limit: '8kb' }), async (req, res, next) => {
+  try {
+    res.json(await trimRecording(req.params.id, req.body || {}));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  }
+});
+
+
+// ---------------------------------------------------------------- background "Create"
+// The create dialog hands its work here and closes at once: cut the video, then create the issue
+// or send it. The extension watches the job and shows a notification when it is done.
+
+/** A recording is cut only once its video is ready (right after recording it may still be saving). */
+async function untilReady(id, ms = 10 * 60 * 1000) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const r = await storage.get(id);
+    if (r.status === 'ready' || r.status === 'failed' || Date.now() > until) return r;
+    await new Promise((res) => setTimeout(res, 1000));
+  }
+}
+
+/** Job errors are shown to the person: keep paths on this computer out of them. */
+const plainError = (err) =>
+  typeof err?.code === 'string' && /^E[A-Z]+$/.test(err.code) ? new Error('Something went wrong on the server. The details are in its log.') : err;
+
+const jobs = new Jobs({
+  storage,
+  trim: async (id, cut) => {
+    await untilReady(id);
+    await trimRecording(id, cut).catch((err) => {
+      throw plainError(err);
+    });
+  },
+  deliver: async (id, kind, payload) => {
+    try {
+      if (kind === 'github') {
+        const issue = await createIssueFor(id, payload);
+        const failed = (issue.boards || []).filter((b) => !b.ok);
+        return { url: issue.url, number: issue.number, label: issue.repo, warning: failed.length ? `Not added to ${failed.length === 1 ? 'a project board' : `${failed.length} project boards`}: ${failed[0].error}` : '' };
+      }
+      const sent = await sendFor(id, kind, payload);
+      return { url: sent.url || '', label: sent.label || '', number: null };
+    } catch (err) {
+      throw plainError(err);
+    }
+  },
+});
+
+const JOB_KINDS = () => new Set(['trim', 'github', ...Object.keys(integrations.status())]);
+
+app.post('/api/recordings/:id/jobs', localOrToken, express.json({ limit: '160kb' }), async (req, res, next) => {
+  try {
+    const { kind, trim, payload, title } = req.body || {};
+    if (typeof kind !== 'string' || !JOB_KINDS().has(kind)) return res.status(400).json({ error: 'Unknown kind of job' });
+    if (kind === 'trim' && !trim) return res.status(400).json({ error: 'Nothing to do' });
+    const job = await jobs.add(req.params.id, { kind, trim: trim && typeof trim === 'object' ? trim : null, payload: payload && typeof payload === 'object' ? payload : null, title });
+    res.status(202).json(publicJob(job));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/recordings/:id/jobs', localOrToken, async (req, res, next) => {
+  try {
+    await storage.get(req.params.id);
+    res.json((await jobs.list(req.params.id)).map(publicJob));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ?wait=20 holds the answer until the job is done or failed (up to 25 seconds).
+app.get('/api/recordings/:id/jobs/:job', localOrToken, async (req, res, next) => {
+  try {
+    const wait = Math.min(25, Math.max(0, Number(req.query.wait) || 0)) * 1000;
+    let gone = false;
+    req.on('close', () => (gone = true));
+    const job = await jobs.wait(req.params.id, req.params.job, wait);
+    if (gone) return;
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    res.json(publicJob(job));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/recordings/:id/jobs/:job/retry', localOrToken, async (req, res, next) => {
+  try {
+    const job = await jobs.retry(req.params.id, req.params.job);
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    res.status(202).json(publicJob(job));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/recordings/:id/jobs/:job', localOrToken, async (req, res, next) => {
+  try {
+    await jobs.remove(req.params.id, req.params.job);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
   }
 });
 
@@ -1423,6 +1541,11 @@ if (!loopbackBind && !auth.enabled) {
 }
 
 const server = app.listen(config.port, config.host, () => {
+  // Jobs left from before a restart run again (or are marked failed if they were mid-send).
+  storage
+    .list()
+    .then((all) => jobs.resume(all.map((r) => r.id)))
+    .catch((err) => console.warn('[jobs] resume failed:', err.message));
   console.log(`BugSnap server on ${config.publicBaseUrl} (data: ${config.dataDir})`);
   if (auth.enabled) console.log(auth.users.length ? `Sign-in: on (${auth.users.length} user${auth.users.length === 1 ? '' : 's'})` : 'Sign-in: on, but no users yet. Add one: npm run user add <name>');
   const d = drive.status();

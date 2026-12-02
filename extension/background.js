@@ -671,6 +671,8 @@ const handlers = {
     }
   },
   'library:open': () => openLibrary(),
+  // Create was clicked: the server makes the issue in the background; say when it is done.
+  'job:watch': (msg) => watchJob(msg.job),
   'open:url': (msg) => openInBrowser(msg.url),
   'share:link': (msg) => publicLinkFor(msg.id),
   // A share link was made from the create dialog: show it in Recordings.
@@ -894,6 +896,102 @@ const handlers = {
 const FROM_PAGES = new Set(['content:hello', 'page:events', 'control', 'frame:capture', 'open:url', 'player:origin', 'share:link', 'snap:edit', 'snip:cancel', 'snip:done', 'snip:image', 'snip:record']);
 const EXTENSION_ORIGIN = chrome.runtime.getURL('');
 
+// ---- Background "Create": the dialog closes as soon as Create is clicked. The server trims the
+// video and creates the issue (or sends to Jira, Slack…); this follows the job and shows a
+// notification with the result. Jobs being watched are kept in storage, so a restart of this
+// worker picks them up again (an alarm wakes it while any are left).
+
+const JOB_NAME = { github: 'GitHub issue', jira: 'Jira issue', gitlab: 'GitLab issue', slack: 'Slack message', notion: 'Notion page' };
+let followingJobs = false;
+
+async function watchJob(job) {
+  if (!job?.id || !/^[A-Za-z0-9]{6,20}$/.test(String(job.recording || '')) || !/^[a-f0-9]{8,32}$/.test(job.id)) throw new Error('Unknown job');
+  const { jobs = {} } = await chrome.storage.local.get('jobs');
+  jobs[job.id] = { recording: job.recording, kind: job.kind, title: job.title || '', at: Date.now() };
+  await chrome.storage.local.set({ jobs });
+  chrome.alarms.create('bs-jobs', { periodInMinutes: 0.5 });
+  followJobs();
+}
+
+async function followJobs() {
+  if (followingJobs) return;
+  followingJobs = true;
+  try {
+    for (;;) {
+      const { jobs = {} } = await chrome.storage.local.get('jobs');
+      const ids = Object.keys(jobs);
+      if (!ids.length) {
+        chrome.alarms.clear('bs-jobs');
+        return;
+      }
+      const { serverUrl, uploadToken } = await getSettings();
+      const headers = uploadToken ? { 'X-Upload-Token': uploadToken } : {};
+      // Ask about all of them together; each answer waits (up to 20 s) for its job to finish.
+      const answers = await Promise.all(
+        ids.map(async (jid) => {
+          const j = jobs[jid];
+          const res = await fetch(`${serverUrl}/api/recordings/${j.recording}/jobs/${jid}?wait=20`, { headers }).catch(() => null);
+          if (res?.status === 404) return [jid, { status: 'gone' }];
+          return [jid, res?.ok ? await res.json().catch(() => null) : null];
+        }),
+      );
+      const { jobs: now = {} } = await chrome.storage.local.get('jobs');
+      let unreachable = true;
+      for (const [jid, job] of answers) {
+        if (job) unreachable = false;
+        if (!job || !now[jid]) continue;
+        // Give up on a job nobody could reach for a day.
+        if (job.status === 'gone' || Date.now() - now[jid].at > 864e5) {
+          delete now[jid];
+          continue;
+        }
+        if (job.status !== 'done' && job.status !== 'failed') continue;
+        await notifyJob({ ...now[jid], ...job }, serverUrl);
+        delete now[jid];
+      }
+      await chrome.storage.local.set({ jobs: now });
+      // The server is not answering: let the alarm try again later instead of spinning.
+      if (unreachable) return;
+    }
+  } finally {
+    followingJobs = false;
+  }
+}
+
+async function notifyJob(job, serverUrl) {
+  const what = JOB_NAME[job.kind] || 'issue';
+  const done = job.status === 'done';
+  const title = done
+    ? job.kind === 'github' && job.result?.number
+      ? `Issue #${job.result.number} created`
+      : job.kind === 'slack'
+        ? 'Sent to Slack'
+        : `${what[0].toUpperCase()}${what.slice(1)} created`
+    : `Couldn't create the ${what}`;
+  const message = done ? [job.result?.label, job.title].filter(Boolean).join(' · ') + (job.result?.warning ? `\n${job.result.warning}` : '') : job.error || 'Something went wrong.';
+  // Clicking it opens the issue, or (after a failure) the recording, where Try again is offered.
+  const url = done ? job.result?.url || `${serverUrl}/r/${job.recording}` : `${serverUrl}/r/${job.recording}`;
+  const { notes = {} } = await chrome.storage.session.get('notes');
+  notes[job.id] = url;
+  await chrome.storage.session.set({ notes });
+  await chrome.notifications.create(job.id, {
+    type: 'basic',
+    iconUrl: 'icons/icon128.png',
+    title,
+    message: message || ' ',
+    priority: done ? 0 : 2,
+    requireInteraction: !done,
+  });
+}
+
+chrome.notifications.onClicked.addListener(async (nid) => {
+  const { notes = {} } = await chrome.storage.session.get('notes');
+  if (notes[nid]) openInBrowser(notes[nid]);
+  chrome.notifications.clear(nid);
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => alarm.name === 'bs-jobs' && followJobs());
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !msg.type || msg.target === 'recorder') return;
   const handler = handlers[msg.type];
@@ -989,6 +1087,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // settings change (not on every wake of this worker).
 chrome.runtime.onInstalled.addListener(() => syncServerAuth());
 chrome.runtime.onStartup.addListener(() => syncServerAuth());
+chrome.runtime.onStartup.addListener(() => followJobs());
 
 // Inject the lightweight UI/action scripts into tabs that were open before install/update.
 chrome.runtime.onInstalled.addListener(async () => {

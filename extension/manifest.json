@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BugSnap",
   "short_name": "BugSnap",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Record a tab or your screen with console logs, network logs and user steps, then share it by link.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -15,7 +15,9 @@
     "webNavigation",
     "geolocation",
     "declarativeNetRequestWithHostAccess",
-    "webRequest"
+    "webRequest",
+    "notifications",
+    "alarms"
   ],
   "host_permissions": [
     "<all_urls>"
