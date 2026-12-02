@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="icons/icon32.png" type="image/png" sizes="32x32" />
-    <link rel="icon" href="icons/logo-small.svg" type="image/svg+xml" />
+    <link rel="icon" href="icons/icon32.png?v=5" type="image/png" sizes="32x32" />
+    <link rel="icon" href="icons/logo-small.svg?v=5" type="image/svg+xml" />
     <title>BugSnap</title>
     <script src="lib/theme.js"></script>
     <link rel="stylesheet" href="ui.css" />
@@ -21,21 +21,35 @@
       .back { display: flex; align-items: center; gap: 4px; margin: 0 0 2px -6px; }
       .back h2 { margin: 0; font-size: 15px; font-weight: 700; }
 
-      .row {
-        all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
-        display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px;
-        border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
-        font: 600 14px/1 var(--font); color: var(--text);
-        transition: border-color .15s var(--ease), background .15s var(--ease), transform .1s var(--ease);
+      /* Two big choices, then the less common ways to record */
+      .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .tile {
+        all: unset; box-sizing: border-box; cursor: pointer; position: relative;
+        display: grid; align-content: space-between; gap: 18px; min-height: 104px; padding: 14px;
+        border-radius: 14px; border: 1px solid var(--border); background: var(--surface);
+        font: 700 14.5px/1.2 var(--font); color: var(--text);
+        transition: background .15s var(--ease), border-color .15s var(--ease), transform .1s var(--ease), box-shadow .15s var(--ease);
       }
-      .row:hover { border-color: var(--border-strong); background: var(--surface-2); }
-      .row:active { transform: scale(0.99); }
-      .row:focus-visible { box-shadow: var(--ring); }
-      .row:disabled { opacity: .5; cursor: default; }
-      .row .icon { width: 20px; height: 20px; }
-      .row .grow { flex: 1; }
-      .row .hint { font-size: 12.5px; font-weight: 500; color: var(--faint); }
-      .row .rec { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+      .tile:hover { border-color: var(--border-strong); background: var(--surface-2); }
+      .tile:active { transform: scale(.98); }
+      .tile:focus-visible { box-shadow: var(--ring); }
+      .tile:disabled { opacity: .5; cursor: default; }
+      .tile .icon { width: 22px; height: 22px; }
+      .tile small { display: block; margin-top: 4px; font: 500 12px/1.2 var(--font); color: var(--faint); }
+      .tile.hot { background: var(--live); border-color: var(--live); color: var(--on-live); box-shadow: 0 6px 18px -8px var(--live); }
+      .tile.hot:hover { background: var(--live-hover); border-color: var(--live-hover); }
+      .tile.hot small { color: rgb(255 255 255 / .75); }
+      .tile .rec { position: absolute; top: 16px; right: 16px; width: 10px; height: 10px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 4px var(--live-soft); }
+      .more { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
+      .more button {
+        all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;
+        height: 34px; border-radius: 9px; font: 600 12.5px/1 var(--font); color: var(--muted);
+        transition: background .15s var(--ease), color .15s var(--ease);
+      }
+      .more button:hover { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+      .more button:focus-visible { box-shadow: var(--ring); }
+      .more button:disabled { opacity: .5; cursor: default; }
+      .more .icon { width: 16px; height: 16px; }
 
       .session { padding: 16px 14px 10px; display: grid; gap: 14px; justify-items: center; text-align: center; border-radius: 12px; border: 1px solid var(--border); }
       .session .status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -43,9 +57,9 @@
       .session .row2 { display: flex; gap: 8px; width: 100%; }
       .session .row2 .btn { flex: 1; }
 
-      .label { font-size: 12.5px; font-weight: 600; color: var(--faint); margin: 6px 2px -2px; }
-      .last { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 7px; border-radius: 12px; border: 1px solid var(--border); cursor: pointer; transition: background .15s var(--ease); }
-      .last:hover { background: var(--surface-2); }
+      .label { font-size: 12px; font-weight: 600; color: var(--faint); margin: 8px 2px -2px; }
+      .last { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px; border-radius: 12px; background: var(--surface-2); cursor: pointer; transition: background .15s var(--ease); }
+      .last:hover { background: var(--surface-3); }
       .last:focus-visible { outline: none; box-shadow: var(--ring); }
       .last .thumb { width: 64px; height: 40px; border-radius: 7px; overflow: hidden; background: var(--surface-3); display: grid; place-items: center; color: var(--faint); }
       .last .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -73,19 +87,21 @@
     <main id="viewMain">
       <div id="alert" class="alert" role="alert" hidden><span class="icon" data-icon="warning-circle"></span><span id="alertText"></span></div>
 
-      <section id="idle" style="display: grid; gap: 8px" aria-label="Record">
-        <button class="row" id="recTab" data-tip="Video plus clicks, console and network logs">
-          <span class="icon" data-icon="browser"></span><span class="grow">Record this tab</span><span class="rec"></span>
-        </button>
-        <button class="row" id="recArea" data-tip="Drag over the part of the page to record">
-          <span class="icon"><svg aria-hidden="true" viewBox="0 0 256 256"><path fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" d="M40 80V56a16 16 0 0 1 16-16h24M112 40h32M176 40h24a16 16 0 0 1 16 16v24M216 112v32M216 176v24a16 16 0 0 1-16 16h-24M144 216h-32M80 216H56a16 16 0 0 1-16-16v-24M40 144v-32"/></svg></span><span class="grow">Record an area</span>
-        </button>
-        <button class="row" id="recDesktop" data-tip="Your whole screen or one window">
-          <span class="icon" data-icon="monitor"></span><span class="grow">Record screen</span><span class="hint">or window</span>
-        </button>
-        <button class="row" id="snap" data-tip="Screenshot or recording, from one bar" data-kbd="Alt+Shift+S">
-          <span class="icon" data-icon="camera"></span><span class="grow">Capture screenshot</span><span class="hint">Alt+Shift+S</span>
-        </button>
+      <section id="idle" style="display: grid; gap: 8px" aria-label="Capture">
+        <div class="tiles">
+          <button class="tile hot" id="snap" data-tip="Screenshot of the page, an area or the whole page" data-kbd="Alt+Shift+S">
+            <span class="icon" data-icon="camera"></span><span>Screenshot<small>Alt+Shift+S</small></span>
+          </button>
+          <button class="tile" id="recTab" data-tip="Video plus clicks, console and network logs">
+            <span class="rec"></span><span class="icon" data-icon="browser"></span><span>Record tab<small>With logs</small></span>
+          </button>
+        </div>
+        <div class="more">
+          <button id="recArea" data-tip="Drag over the part of the page to record">
+            <span class="icon"><svg aria-hidden="true" viewBox="0 0 256 256"><path fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" d="M40 80V56a16 16 0 0 1 16-16h24M112 40h32M176 40h24a16 16 0 0 1 16 16v24M216 112v32M216 176v24a16 16 0 0 1-16 16h-24M144 216h-32M80 216H56a16 16 0 0 1-16-16v-24M40 144v-32"/></svg></span><span>Area</span>
+          </button>
+          <button id="recDesktop" data-tip="Your whole screen or one window"><span class="icon" data-icon="monitor"></span><span>Screen</span></button>
+        </div>
       </section>
 
       <section id="session" class="session" hidden aria-live="polite">
@@ -98,7 +114,7 @@
         <button class="btn ghost sm" id="discard"><span class="icon" data-icon="trash"></span><span>Discard</span></button>
       </section>
 
-      <span class="label" id="lastLabel" hidden>Last recording</span>
+      <span class="label" id="lastLabel" hidden>Last capture</span>
       <div id="last" class="last" role="link" tabindex="0" data-tip="Open" hidden>
         <span class="thumb" id="lastThumb"></span>
         <span class="meta"><strong id="lastTitle"></strong><small id="lastWhen"></small></span>

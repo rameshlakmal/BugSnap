@@ -63,9 +63,9 @@ async function localRecent() {
 
 function skeleton() {
   const grid = el('div', 'grid');
-  for (let i = 0; i < 6; i++) {
-    const c = el('div');
-    c.append(el('div', 'sk sk-thumb'), el('div', 'sk sk-text'));
+  for (let i = 0; i < 8; i++) {
+    const c = el('div', 'sk-card');
+    c.append(el('div', 'sk sk-thumb'), el('div', 'sk sk-text'), el('div', 'sk sk-text short'));
     grid.append(c);
   }
   $('content').replaceChildren(grid);
@@ -228,14 +228,11 @@ function card(r) {
     thumb.append(img);
   }
 
-  const who = el('div', 'who');
-  const name = r.reporter || 'You';
-  who.append(el('span', 'avatar', name.trim().charAt(0) || '?'), el('span', '', name));
-  thumb.append(who);
-
+  // Type in one small icon; a recording's length says the rest.
   if (isShot(r)) {
-    const d = el('span', 'chip dur');
-    d.append(icon('camera'), document.createTextNode('Screenshot'));
+    const d = el('span', 'chip dur icon-only');
+    d.append(icon('camera'));
+    d.title = 'Screenshot';
     thumb.append(d);
   } else if (r.durationMs) {
     const d = el('span', 'chip dur');
@@ -648,6 +645,36 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// Newest first, in groups: Today, Yesterday, This week, then one per month.
+function dateGroup(iso) {
+  const d = new Date(iso);
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(d)) / 86400000);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return 'This week';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, sameYear ? { month: 'long' } : { month: 'long', year: 'numeric' });
+}
+
+function grouped(list) {
+  const groups = [];
+  for (const r of list) {
+    const name = dateGroup(r.createdAt);
+    if (groups.at(-1)?.name !== name) groups.push({ name, items: [] });
+    groups.at(-1).items.push(r);
+  }
+  return groups.map((g) => {
+    const sec = el('section', 'group');
+    const head = el('div', 'group-head');
+    head.append(el('h2', '', g.name), el('span', '', String(g.items.length)));
+    const grid = el('div', 'grid');
+    grid.append(...g.items.map(card));
+    sec.append(head, grid);
+    return sec;
+  });
+}
+
 function emptyState(iconName, title, text) {
   const box = el('div', 'empty');
   const g = el('div', 'glyph');
@@ -675,6 +702,7 @@ function draw() {
   $('heading').textContent = inFolder ? inFolder.name : { all: 'All recordings', tab: 'Tab recordings', screen: 'Screen recordings', shots: 'Screenshots', errors: 'With errors' }[filter];
   drawSelection();
 
+  $('count').textContent = '';
   if (items === null) return $('content').replaceChildren(emptyState('warning-circle', "Couldn't load recordings", 'Check the server and try again.'));
 
   const shown = items
@@ -687,9 +715,8 @@ function draw() {
       inFolder && !q ? emptyState('folder-open', 'This folder is empty', 'Drag recordings here, or use the folder button on a card.') : items.length ? emptyState('magnifying-glass', 'No matches', 'Try another word or filter.') : emptyState('film-slate', 'No recordings yet', 'Record a tab or your screen to see it here.'),
     );
   }
-  const grid = el('div', 'grid');
-  grid.append(...shown.map(card));
-  $('content').replaceChildren(grid);
+  $('count').textContent = String(shown.length);
+  $('content').replaceChildren(...grouped(shown));
   drawSelection();
 }
 

@@ -35,13 +35,13 @@
       .dragging .dim { display: none; }
       @keyframes in { from { opacity: 0; } }
       .sel { position: fixed; display: none; border: 2px solid #fff; border-radius: 4px; box-shadow: 0 0 0 9999px rgb(15 15 18 / .4), 0 0 0 1px rgb(0 0 0 / .35); pointer-events: none; }
-      .rec .sel { border-color: #f2555a; }
-      .size { position: absolute; right: -2px; bottom: -28px; padding: 4px 7px; border-radius: 6px; background: #18181b; color: #fff; font: 600 12px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .rec .sel { border-color: #ff4747; }
+      .size { position: absolute; right: -2px; bottom: -28px; padding: 4px 7px; border-radius: 6px; background: #151518; color: #fff; font: 600 12px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
       .bar {
         position: fixed; z-index: 2; top: 14px; left: 50%; transform: translateX(-50%);
         display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 6px;
-        border-radius: 14px; background: rgb(24 24 27 / .96); border: 1px solid rgb(255 255 255 / .08);
+        border-radius: 14px; background: rgb(21 21 24 / .96); border: 1px solid rgb(255 255 255 / .08);
         box-shadow: 0 12px 32px rgb(0 0 0 / .3), 0 2px 6px rgb(0 0 0 / .18);
         font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: #fafafa;
         cursor: default; user-select: none; animation: drop .2s cubic-bezier(.16,1,.3,1);
@@ -59,7 +59,7 @@
       button svg { width: 19px; height: 19px; fill: currentColor; }
       button:hover { background: rgb(255 255 255 / .1); color: #fff; }
       button.on { background: #fafafa; color: #18181b; }
-      .rec .seg button.on { background: #f2555a; color: #fff; }
+      .rec .seg button.on { background: #e63535; color: #fff; }
       button.mark { color: #fff; background: rgb(255 255 255 / .1); cursor: default; }
       button[hidden] { display: none; }
       button:disabled { opacity: .35; cursor: default; }
@@ -68,7 +68,7 @@
       button .tip {
         position: absolute; top: calc(100% + 12px); left: 50%; transform: translateX(-50%);
         display: flex; gap: 8px; align-items: center; padding: 6px 9px; border-radius: 8px;
-        background: #18181b; color: #fff; white-space: nowrap; font-size: 12.5px; font-weight: 500;
+        background: #151518; color: #fff; white-space: nowrap; font-size: 12.5px; font-weight: 500;
         box-shadow: 0 6px 18px rgb(0 0 0 / .25); pointer-events: none; opacity: 0; transition: opacity .12s ease;
       }
       button:hover .tip { opacity: 1; transition-delay: .25s; }
