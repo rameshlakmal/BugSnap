@@ -161,6 +161,13 @@
           <h2>About</h2>
           <div class="card">
             <div class="row"><span class="row-text"><strong>BugSnap</strong><small id="version"></small></span><img class="about-mark" src="icons/logo.svg" alt="" /></div>
+            <div class="row" id="updateRow">
+              <span class="row-text"><strong>Updates</strong><small id="updateSub">Checking…</small></span>
+              <span class="pill" id="updatePill"></span>
+              <button class="btn sm" id="updateCheck"><span class="icon" data-icon="arrow-clockwise"></span><span>Check now</span></button>
+              <button class="btn sm primary" id="updateNow" hidden><span class="icon" data-icon="download-simple"></span><span>Update now</span></button>
+            </div>
+            <div class="update-notes" id="updateNotes" hidden></div>
             <div class="row"><span class="row-text"><strong>Recordings</strong><small>Everything you recorded or captured.</small></span><button class="btn sm" id="openLibrary2">Open</button></div>
           </div>
         </section>

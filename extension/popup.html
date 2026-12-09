@@ -41,7 +41,7 @@
       .tile.hot:hover { background: var(--live-hover); border-color: var(--live-hover); }
       .tile.hot small { color: rgb(255 255 255 / .75); }
       .tile .rec { position: absolute; top: 16px; right: 16px; width: 10px; height: 10px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 4px var(--live-soft); }
-      .more { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
+      .more { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface-2); }
       .more button {
         all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px;
         height: 34px; border-radius: 9px; font: 600 12.5px/1 var(--font); color: var(--muted);
@@ -72,6 +72,10 @@
       .saved { font-size: 13px; color: var(--ok); display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
       .actions { display: flex; gap: 10px; align-items: center; }
       .sp { margin-top: 4px; }
+      .update { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px; background: var(--surface-2); font: 600 12.5px/1.2 var(--font); color: var(--text); }
+      .update:hover { background: var(--surface-3); }
+      .update:focus-visible { box-shadow: var(--ring); }
+      .update .icon { width: 16px; height: 16px; color: var(--live); }
       #restart.armed { color: var(--live); background: color-mix(in srgb, var(--live) 12%, transparent); }
     </style>
   </head>
@@ -102,6 +106,7 @@
             <span class="icon"><svg aria-hidden="true" viewBox="0 0 256 256"><path fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round" d="M40 80V56a16 16 0 0 1 16-16h24M112 40h32M176 40h24a16 16 0 0 1 16 16v24M216 112v32M216 176v24a16 16 0 0 1-16 16h-24M144 216h-32M80 216H56a16 16 0 0 1-16-16v-24M40 144v-32"/></svg></span><span>Area</span>
           </button>
           <button id="recDesktop" data-tip="Your whole screen or one window"><span class="icon" data-icon="monitor"></span><span>Screen</span></button>
+          <button id="paste" data-tip="Use an image you copied (Snipping Tool, Print Screen)" data-kbd="Alt+Shift+V"><span class="icon" data-icon="clipboard-text"></span><span>Paste</span></button>
         </div>
       </section>
 
@@ -115,6 +120,7 @@
         <button class="btn ghost sm" id="discard"><span class="icon" data-icon="trash"></span><span>Discard</span></button>
       </section>
 
+      <button class="update" id="update" hidden><span class="icon" data-icon="download-simple"></span><span id="updateText"></span></button>
       <span class="label" id="lastLabel" hidden>Last capture</span>
       <div id="last" class="last" role="link" tabindex="0" data-tip="Open" hidden>
         <span class="thumb" id="lastThumb"></span>

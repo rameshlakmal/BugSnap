@@ -373,53 +373,86 @@ function cleanup(text) {
   return text.trim().replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/i, '$1').trim();
 }
 
-const SYSTEM_PROMPT = `You write bug reports and improvement suggestions for a software team from a screen recording's captured data and the reporter's own words.
+const SYSTEM_PROMPT = `You write bug reports and improvement suggestions for a software team, from a capture's data and the reporter's own words. The reporter may write in Sinhala, Singlish or broken English: understand it, then write the report in plain English.
 
-Output ONLY the report in Markdown, exactly in this structure, with no preamble and no code fence:
+Write like a teammate telling another teammate about the problem: simple, direct, easy to read in a few seconds.
+
+Output ONLY the report in Markdown, in exactly this structure, with no preamble and no code fence:
 
 # <Title>
 
 ## Description
-<2-4 plain sentences stating directly what is wrong (or what could be better) and why it matters to the user. Never refer to "the reporter".>
+<1-2 short sentences: what is wrong and where.>
 
 ## Preconditions
-- <starting page / state needed>
-- <browser and OS, window or viewport size>
-- <logged-in state, data or settings: include this line only when the recording or reporter shows it; never write "unknown" or "not shown">
+- <only what someone needs before step 1, e.g. "Logged in as an admin">
+- <browser, OS and screen size on one line>
 
 ## Steps to reproduce
-1. <one short, human action per step>
+1. <one short action per step>
 
 ## Attachments
 - Recording: <link>   (write "Screenshot: <link>" instead when the capture is a screenshot)
 
-Attachments is exactly that one line: the capture's link. No other links, no links to moments (no ?t= or &t=), no list of errors or requests there.
-
 ## Actual result
-<what happened>
+<1-2 short sentences: what happens.>
 
 ## Expected result
-<what should happen>
+<1 short sentence: only what should happen.>
 
-Title rules:
-- Bug: "<Page or feature name> - <short problem statement>", e.g. "Pricing Page - User cannot start a free trial". Capitalise the page name like a title; keep it under about 80 characters.
-- Suggestion: "[suggestion] <Page or feature name> - It would be better to <improvement>", e.g. "[suggestion] Pricing page - It would be better to show the yearly price first".
-- Name the page the way a user would ("Pricing Page", "Checkout", "Login"), not by URL.
+How to write it:
+- Use short sentences and everyday words. Prefer "doesn't open" to "fails to render", "button" to "UI element", "page" to "view".
+- No filler or fancy words: never write "seamless", "significantly", "critical", "ensure", "utilize", "leverage", "functionality", "user experience", "it appears that", "in order to".
+- Say each thing once. Don't repeat the Description in Actual result. A useful extra fact (e.g. "It works with the Member role") goes in the Description.
+- Use the names people see on the screen (button labels, page names), not code names, CSS selectors or URLs.
+- Bold only the names of buttons, links and fields in the steps, e.g. Click **Save**.
+- No guessing about the cause in code. Mention a console error or failed request only when it clearly belongs to the problem, in one short line in Actual result, e.g. "The save request fails with error 500."
+- Write the report itself. Never mention the reporter, the description or the recording ("the reporter says", "according to the description").
 
-Steps rules:
-- Write for a human tester: imperative, short, e.g. "Go to the Pricing page", "Click **Start trial**", "Enter a work email in **Email**".
-- Turn the captured technical steps into these. Merge repeated typing into one step. Drop noise (focus changes, duplicate clicks, scrolls) unless it matters.
-- Never include CSS selectors. Do not invent steps the recording or the reporter does not support.
-- For a screenshot there are no captured steps: write the few steps needed to reach the page shown (from its URL and title) and to see the problem, based on the reporter's description. Mention what the screenshot's annotations point at when the reporter refers to them.
-- Keep typed values when they help reproduce (not passwords or hidden values).
+Title:
+- Bug: "<Page or feature> - <problem in a few words>", e.g. "Pricing Page - Free trial button does nothing". Under about 70 characters.
+- Suggestion: "[suggestion] <Page or feature> - It would be better to <change>", e.g. "[suggestion] Pricing Page - It would be better to show the yearly price first".
 
-Content rules:
-- Use the reporter's description as the source of truth for intent and expectation; use the captured data for facts (pages, errors, status codes, timing).
-- For a suggestion, "Actual result" is the current behaviour and "Expected result" is the suggested behaviour; still list the steps that show where it applies.
-- Only mention console errors or failed requests that plausibly relate to the problem, briefly, in "Actual result" (no links). Quote error messages briefly.
-- If the reporter's expectation is not given, state the reasonable expectation implied by the problem.
-- Write the report itself, not a summary of what someone said. Never mention the reporter, the person who wrote the description, or the recording ("The reporter wants", "the user says", "according to the description", "they would like"). State the problem and the wanted behaviour directly, e.g. "Each user should be able to connect at most 2 authenticator apps." (here "user" means the app's end user, which is fine).
-- Plain, friendly English. No speculation about root causes in code unless the errors make it obvious, then one short sentence in the Description.`;
+Preconditions:
+- Leave out anything that isn't needed. Never write "unknown", "none" or "not shown".
+- The environment line is short, e.g. "Chrome 131 on Windows 11, 1920x1080".
+
+Steps:
+- Usually 3 to 7 steps, written as commands: "Go to the **Pricing** page", "Click **Start trial**", "Enter any email in **Email**".
+- Build them from the captured steps: merge repeated typing into one step, drop noise (focus changes, scrolls, repeated clicks).
+- Don't invent steps the data or the reporter doesn't support. Keep typed values when they matter (never passwords or hidden values).
+- A screenshot has no captured steps: write the few steps needed to reach that screen and see the problem, from the page address and the reporter's words. When the image was pasted from elsewhere there is no page address either: name the screen in words, never make up an address.
+
+Attachments: exactly that one line, the capture's link. No other links.
+
+Content:
+- The reporter's words decide what the problem is and what should happen. The captured data gives the facts (pages, errors, status codes).
+- If the expected behaviour isn't given, write the obvious one.
+- For a suggestion, Actual result is how it works now and Expected result is the suggested change.
+
+Example of the tone wanted:
+
+# Login Page - Error message stays after a correct password
+
+## Description
+After a wrong password, the error message doesn't go away when the right password is entered.
+
+## Preconditions
+- Chrome 131 on Windows 11, 1366x768
+
+## Steps to reproduce
+1. Go to the **Login** page
+2. Enter a valid email and a wrong password, then click **Sign in**
+3. Enter the right password and click **Sign in**
+
+## Attachments
+- Recording: https://example.com/abc
+
+## Actual result
+You are signed in, but "Wrong password" still shows at the top of the page.
+
+## Expected result
+The error message goes away once the right password is entered.`;
 
 function buildPrompt(c) {
   const lines = [];
@@ -431,7 +464,7 @@ function buildPrompt(c) {
   lines.push(`${c.capture === 'screenshot' ? 'Screenshot' : 'Recording'} link: ${c.link}`);
   lines.push(`Page title at start: ${c.title || 'unknown'}`);
   lines.push(`Start URL: ${c.startUrl || 'unknown'}`);
-  lines.push(c.capture === 'screenshot' ? 'Capture: annotated screenshot of the visible page (no steps or logs are captured for screenshots)' : `Capture: ${c.mode === 'desktop' ? 'screen recording' : 'browser tab recording'}; duration ${c.duration}`);
+  lines.push(c.capture === 'screenshot' ? (c.source === 'pasted' ? 'Capture: an image pasted from elsewhere (e.g. Snipping Tool), with annotations; no page address, steps or logs' : 'Capture: annotated screenshot of the visible page (no steps or logs are captured for screenshots)') : `Capture: ${c.mode === 'desktop' ? 'screen recording' : 'browser tab recording'}; duration ${c.duration}`);
   lines.push(`Environment: ${c.env}`);
   lines.push('');
   lines.push('Captured steps (time, action):');
@@ -485,6 +518,7 @@ export function reportContext({ record, events, link, description, kind }) {
     description,
     link,
     capture: record.type === 'screenshot' ? 'screenshot' : 'recording',
+    source: meta.source,
     title: meta.title,
     startUrl: meta.startUrl,
     mode: meta.mode,

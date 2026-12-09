@@ -75,6 +75,10 @@ canvas.text-mode { cursor: text; }
 .empty { display: grid; justify-items: center; gap: 6px; text-align: center; color: var(--muted); padding: 24px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
 .empty .icon { width: 34px; height: 34px; color: var(--faint); }
 .empty strong { color: var(--text); font-size: 16px; }
+/* New from an image: paste, drop or choose one. */
+.empty.paste { padding: 40px 48px; border-style: dashed; border-width: 2px; max-width: 420px; transition: border-color .15s var(--ease), background .15s var(--ease); }
+.empty.paste .btn { margin-top: 10px; }
+.stage.drop .empty.paste { border-color: var(--live); background: var(--live-soft); }
 
 /* Text is edited in place: the box is sized, coloured and scaled like the text on the canvas. */
 .text-input {

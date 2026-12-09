@@ -314,6 +314,21 @@ async function finishSnap({ rect, vw, vh }, tabId) {
   await showCreateDialog('snap.html?embed=1', tabId, 'snap.html');
 }
 
+/**
+ * A ticket from an image taken some other way (Snipping Tool, Print Screen, a phone): the editor
+ * opens in its own tab, takes the image from the clipboard, and works as for a screenshot.
+ */
+async function openPasteEditor() {
+  const [win] = await chrome.windows.getAll({ windowTypes: ['normal'] }).then((all) => all.sort((a, b) => Number(b.focused) - Number(a.focused)));
+  const url = chrome.runtime.getURL('snap.html?paste=1');
+  if (win) {
+    await chrome.tabs.create({ windowId: win.id, url, active: true });
+    await chrome.windows.update(win.id, { focused: true });
+  } else {
+    await chrome.windows.create({ url, focused: true });
+  }
+}
+
 // ---------------------------------------------------------------- create dialog
 // After a recording or screenshot: a large dialog over the page (like a lightbox) with the
 // video or editor on the left and "Create a [Link to share | GitHub issue]" on the right.
@@ -671,6 +686,9 @@ const handlers = {
     }
   },
   'library:open': () => openLibrary(),
+  // Settings installed an update and the server is back: load the new extension files.
+  'update:reload': () => checkUpdates(),
+  'snap:paste': () => openPasteEditor(),
   // Create was clicked: the server makes the issue in the background; say when it is done.
   'job:watch': (msg) => watchJob(msg.job),
   'open:url': (msg) => openInBrowser(msg.url),
@@ -1032,6 +1050,7 @@ chrome.commands.onCommand.addListener(async (command) => {
     if (tab) startSnap(tab.id, 'shot', { fromShortcut: true }).catch((err) => chrome.storage.local.set({ lastError: { message: err.message, at: Date.now() } }));
     return;
   }
+  if (command === 'paste-image') return openPasteEditor();
   if (command === 'stop-recording') control('stop');
   if (command === 'toggle-pause') control('toggle-pause');
 });
@@ -1098,6 +1117,51 @@ chrome.runtime.onInstalled.addListener(async () => {
   const { settings } = await chrome.storage.local.get('settings');
   if (!settings) await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
   await disablePageHook();
+});
+
+// ---- Updates. The server updates BugSnap's folder (Settings, About, Update now; server/src/update.js).
+// This extension is loaded from that folder, so when the version on disk is newer than the one
+// running it reloads itself, but never during a recording, and only once per version (a server
+// whose folder isn't this extension's would otherwise reload it again and again).
+const newer = (a, b) => {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+};
+async function checkUpdates({ reload = true } = {}) {
+  const { serverUrl } = await getSettings();
+  const base = serverUrl.replace(/\/$/, '');
+  const running = chrome.runtime.getManifest().version;
+  try {
+    const disk = (await (await fetch(`${base}/api/version`, { cache: 'no-store' })).json()).version;
+    const { reloadedFor } = await chrome.storage.local.get('reloadedFor');
+    if (reload && disk && newer(disk, running) && reloadedFor !== disk && !(await getRec())) {
+      await chrome.storage.local.set({ reloadedFor: disk, updatedFrom: running });
+      chrome.runtime.reload();
+      return;
+    }
+  } catch {
+    /* server not running */
+  }
+  try {
+    const u = await (await fetch(`${base}/api/update`, { cache: 'no-store' })).json();
+    await chrome.storage.local.set({ update: u.available && u.latest ? { version: u.latest.version, at: Date.now() } : null });
+  } catch {
+    /* server not running, or a hosted server that keeps update details to itself */
+  }
+}
+chrome.alarms.create('bs-update', { periodInMinutes: 60, delayInMinutes: 1 });
+chrome.alarms.onAlarm.addListener((alarm) => alarm.name === 'bs-update' && checkUpdates());
+chrome.runtime.onStartup.addListener(() => checkUpdates());
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  // Just updated by "Update now": say so in Settings.
+  const { updatedFrom } = await chrome.storage.local.get('updatedFrom');
+  if (reason === 'update' && updatedFrom && updatedFrom !== chrome.runtime.getManifest().version) {
+    await chrome.storage.local.remove('updatedFrom');
+    chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#about') }).catch(() => {});
+  }
+  checkUpdates({ reload: false });
 });
 
 // A browser restart ends any recording; clear state left behind.

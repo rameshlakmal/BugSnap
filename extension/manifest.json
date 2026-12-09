@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BugSnap",
   "short_name": "BugSnap",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Record a tab or your screen with console logs, network logs and user steps, then share it by link.",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -17,6 +17,7 @@
     "declarativeNetRequestWithHostAccess",
     "webRequest",
     "notifications",
+    "clipboardRead",
     "alarms"
   ],
   "host_permissions": [
@@ -69,6 +70,12 @@
         "default": "Alt+Shift+P"
       },
       "description": "Pause or resume the recording"
+    },
+    "paste-image": {
+      "suggested_key": {
+        "default": "Alt+Shift+V"
+      },
+      "description": "New screenshot from an image you copied (Snipping Tool, Print Screen)"
     },
     "capture-screenshot": {
       "suggested_key": {

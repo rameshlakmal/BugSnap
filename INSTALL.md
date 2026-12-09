@@ -156,9 +156,20 @@ Tokens stay on your computer. They are never sent to the browser or to anyone el
 
 ## Updating
 
-1. Get the new files (download the [latest release](../../releases/latest) again, or `git pull`) and copy them over your BugSnap folder. **Keep your `server/data` folder and `server/.env` file**: they hold your recordings and settings.
+BugSnap checks for a new version every hour. When there is one, the extension's panel says **BugSnap x.y.z is out**:
+
+1. Open **Settings → About** (the panel's notice takes you there) and click **Update now**.
+2. Wait about a minute. BugSnap downloads the new version, restarts, and the extension reloads itself.
+
+Your recordings and settings (`server/data`, `server/.env`) are never touched. This works however you got BugSnap: the release ZIP, a template copy or `git clone`. Pages that were already open need a refresh before the capture tools work on them again.
+
+**Coming from a version without "Update now"** (before 1.10.0), update by hand once:
+
+1. Get the new files (download the [latest release](../../releases/latest) again, or `git pull`) and copy them over your BugSnap folder. **Keep your `server/data` folder and `server/.env` file.**
 2. Run setup again: **`setup.cmd`** on Windows, `./setup.sh` on macOS and Linux. It restarts BugSnap with the new version.
 3. On your extensions page, click the **reload** icon on the BugSnap card.
+
+**Share player on Vercel or GitHub Pages:** it is built from your GitHub copy, not from this folder. Player changes are rare and the release notes say when there is one; then update your GitHub copy (**Sync fork**, or copy the `server/public` files into it) and it rebuilds by itself.
 
 ## Something not working?
 

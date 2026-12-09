@@ -209,10 +209,19 @@
   const onBar = (e) => root.elementFromPoint(e.clientX, e.clientY)?.closest('.bar');
 
   // The page can send fake events (dispatchEvent) to press our buttons: only real input counts.
+  // Buttons act on pointerup, not click: in DevTools' mobile view a tap is a touch, and the touch
+  // events have to be cancelled (so the page doesn't react), which also cancels the tap's click.
+  let pressed = null; // the bar button the pointer went down on
+  const buttonAt = (e) => root.elementFromPoint(e.clientX, e.clientY)?.closest('button');
   function onPointerDown(e) {
     if (!e.isTrusted || !ours(e)) return;
     swallow(e); // no focus change, no "click outside", no text selection
-    if (e.button !== 0 || onBar(e)) return;
+    pressed = null;
+    if (e.button !== 0) return;
+    if (onBar(e)) {
+      pressed = buttonAt(e) || null;
+      return;
+    }
     start = { x: e.clientX, y: e.clientY };
   }
   function onPointerMove(e) {
@@ -231,6 +240,12 @@
   function onPointerUp(e) {
     if (!e.isTrusted || (!ours(e) && !start)) return;
     swallow(e);
+    const b = pressed;
+    pressed = null;
+    if (b && !start) {
+      if (b === buttonAt(e) && !b.disabled) act(b.dataset.act);
+      return;
+    }
     const r = rect;
     const dragging = !!start;
     resetDrag();
@@ -238,10 +253,13 @@
     // A click without a drag: start over.
     if (r && r.w >= 8 && r.h >= 8) take(r);
   }
+  // Pointer presses were handled on pointerup; a click with no pointer behind it (detail 0, e.g.
+  // a keyboard press on a focused button) still works.
   function onClick(e) {
     if (!e.isTrusted || !ours(e)) return;
     swallow(e);
-    const b = root.elementFromPoint(e.clientX, e.clientY)?.closest('button');
+    if (e.detail !== 0) return;
+    const b = root.activeElement?.closest('button');
     if (b && !b.disabled) act(b.dataset.act);
   }
   // Everything else aimed at the layer stays with us. Hover changes too, so menus that open
@@ -265,7 +283,7 @@
     ['pointerdown', onPointerDown, capture],
     ['pointermove', onPointerMove, capture],
     ['pointerup', onPointerUp, capture],
-    ['pointercancel', (e) => start && (swallow(e), resetDrag()), capture],
+    ['pointercancel', (e) => { pressed = null; if (start) (swallow(e), resetDrag()); }, capture],
     ['click', onClick, capture],
     ['keydown', onKey, capture],
     ...['mousedown', 'mouseup', 'dblclick', 'auxclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'wheel',

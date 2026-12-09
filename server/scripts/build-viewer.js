@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.resolve(here, '..', 'public');
 const out = path.resolve(process.argv[2] || path.resolve(here, '..', '..', 'viewer-site'));
-const apiKey = process.env.DRIVE_API_KEY || (await savedKey());
+// Quotes or spaces pasted into a host's settings along with the key would break it.
+const apiKey = (process.env.DRIVE_API_KEY || (await savedKey())).replace(/^[\s"'`]+|[\s"'`]+$/g, '');
 
 // The key saved on the setup page (server/data/setup.json), for builds on this computer.
 async function savedKey() {

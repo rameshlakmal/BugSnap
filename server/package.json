@@ -13,7 +13,11 @@
     "build:viewer": "node --env-file-if-exists=.env scripts/build-viewer.js",
     "test:drive": "node test/drive-mock.js",
     "user": "node --env-file-if-exists=.env scripts/user.js",
-    "test:integrations": "node test/integrations-mock.js"
+    "test:integrations": "node test/integrations-mock.js",
+    "test:update": "node test/update-test.js"
+  },
+  "bugsnap": {
+    "updates": "rameshlakmal/BugSnap"
   },
   "engines": {
     "node": ">=22.9"

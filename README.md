@@ -93,6 +93,7 @@ Choose who writes the report:
 
 Press **Alt+Shift+S** for the capture bar (like the Windows Snipping Tool): pick screenshot or recording, then drag over an area or take the whole page. Open menus and dialogs stay open while you select. Then mark it up: arrows, shapes (rectangle, ellipse, line, triangle, double arrow), highlight, pen, text, numbered markers and blur. Every mark can be moved and resized later, and text can be edited in place with its own size, colour and background.
 
+- **Already have a picture?** Taken with the Snipping Tool, Print Screen or your phone: copy it, then press **Alt+Shift+V** (or **Paste** in the panel). The editor opens with it, ready to mark up and turn into a GitHub issue or a link. You can also drop an image file on it.
 - **Ctrl+C** copies the annotated image, ready to paste anywhere.
 - Screenshots **save automatically** the moment the editor opens, so you never lose one.
 - Reopen any screenshot later with **Annotate** and keep editing.
@@ -184,8 +185,8 @@ In the extension's Settings (the gear):
 - Mark the repository as a template once: **Settings → General → Template repository**.
 - Keep personal things out of the code: your Google app, API key, player address and tokens live in `server/data` and `server/.env`, which git ignores.
 - The share player builds with `node server/scripts/build-viewer.js _site`, on Vercel from `vercel.json` or on GitHub Pages from `.github/workflows/player.yml`. The workflow skips publishing until a copy has a `DRIVE_API_KEY` variable, so it stays quiet in the template itself.
-- Tests: `npm run smoke` (needs a running server), `npm run test:drive`, `npm run test:integrations`. CI runs them on every push (`.github/workflows/ci.yml`).
-- Releases: set `version` in `extension/manifest.json`, commit, then `git tag v<version> && git push origin v<version>`. The Release workflow attaches the download ZIPs.
+- Tests: `npm run smoke` (needs a running server), `npm run test:drive`, `npm run test:integrations`, `npm run test:update`. CI runs them on every push (`.github/workflows/ci.yml`).
+- Releases: set `version` in `extension/manifest.json`, commit, then `git tag v<version> && git push origin v<version>`. The Release workflow attaches the download ZIPs, and everyone's BugSnap offers the update within the hour (Settings → About → Update now, `server/src/update.js`). Updates come from the repository named under `"bugsnap": { "updates" }` in `server/package.json`; set it to your own repository if you publish your own copy, or to `""` to turn updates off. `UPDATE_REPO` overrides it; `BUGSNAP_UPDATES=off` disables installing.
 
 </details>
 
@@ -215,6 +216,7 @@ Run the server on an always-on machine (for example a free Oracle Cloud VM) so y
 | **Alt+Shift+X** | Stop recording |
 | **Alt+Shift+P** | Pause or resume |
 | **Alt+Shift+S** | Capture bar: screenshot or recording, area or whole page |
+| **Alt+Shift+V** | New screenshot from an image you copied (Snipping Tool, Print Screen) |
 | **Ctrl+C** (in the editor) | Copy the annotated screenshot |
 | **S** (in the player) | Capture the current frame as a screenshot |
 | **Ctrl+K** (in Recordings) | Search |

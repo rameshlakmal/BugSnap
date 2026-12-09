@@ -15,6 +15,7 @@ import { GitHub, splitReport } from './github.js';
 import { Auth } from './auth.js';
 import { SetupStore, guessPlayerUrl, checkPlayer, playerTakesShortLinks } from './setup.js';
 import { Integrations } from './integrations.js';
+import { Updater, installedVersion, restartSoon } from './update.js';
 
 const storage = new LocalStorage(config.dataDir, { maxRecordingBytes: config.maxRecordingBytes });
 await storage.init();
@@ -752,6 +753,31 @@ app.post('/api/setup/check-player', adminOnly, async (req, res) => {
 app.get('/setup', adminOnly, (req, res) => res.sendFile(path.join(config.publicDir, 'setup.html')));
 
 app.get('/api/drive', localOnly, (req, res) => res.json({ ...drive.status(), shareBodies: drive.shareBodies }));
+
+// ---------------------------------------------------------------- updates (src/update.js)
+// One-click updates are for BugSnap on your own computer; a hosted server uses deploy/update.sh.
+const updater = new Updater({ dataDir: config.dataDir, allowInstall: loopbackBind && process.env.BUGSNAP_UPDATES !== 'off' });
+// The version on disk: the extension compares it with its own and reloads after an update.
+app.get('/api/version', (req, res) => res.json({ version: installedVersion() }));
+
+app.get('/api/update', localOnly, async (req, res, next) => {
+  try {
+    res.json(await updater.status({ force: req.query.check === '1' }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/update/install', adminOnly, async (req, res, next) => {
+  try {
+    const done = await updater.install();
+    res.json({ ok: true, ...done });
+    console.log(`Updated to ${done.version} (${done.changed} files changed). ${done.restartsItself ? 'Restarting.' : 'Start the server again to finish.'}`);
+    if (done.restartsItself) restartSoon(done);
+  } catch (err) {
+    next(err);
+  }
+});
 
 // Settings for share links. Changing one updates the links already shared (in the background).
 app.post('/api/drive/prefs', adminOnly, express.json({ limit: '4kb' }), async (req, res, next) => {

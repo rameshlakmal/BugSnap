@@ -177,6 +177,28 @@ async function openBar(mode) {
   closeUi();
 }
 $('snap').addEventListener('click', () => openBar('shot'));
+// An image copied elsewhere (Snipping Tool, Print Screen): the editor opens in a tab and takes it.
+async function pasteImage() {
+  await send({ type: 'snap:paste' }).catch((e) => showError(e.message));
+  closeUi();
+}
+$('paste').addEventListener('click', pasteImage);
+// A newer BugSnap is out (the background checks every hour): one line, opening Settings.
+chrome.storage.local.get('update').then(({ update }) => {
+  if (!update?.version || update.version === chrome.runtime.getManifest().version) return;
+  $('updateText').textContent = `BugSnap ${update.version} is out. Update`;
+  $('update').hidden = false;
+});
+$('update').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('settings.html#about') });
+  closeUi();
+});
+addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v' && !$('idle').hidden) {
+    e.preventDefault();
+    pasteImage();
+  }
+});
 $('recArea').addEventListener('click', () => openBar('rec'));
 $('pause').addEventListener('click', () => send({ type: 'control', action: 'toggle-pause' }).catch((e) => showError(e.message)));
 $('stop').addEventListener('click', () => send({ type: 'control', action: 'stop' }).catch((e) => showError(e.message)));

@@ -10,6 +10,10 @@ const FIELDS = ['googleClientId', 'googleClientSecret', 'driveApiKey', 'viewerUr
 const HOSTS = ['vercel', 'github', 'other'];
 
 const clean = (v, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+/** A pasted key, without the quotes or spaces that come along when it is copied from a console. */
+export const cleanKey = (v) => (typeof v === 'string' ? v.replace(/^[\s"'`]+|[\s"'`]+$/g, '') : '');
+const API_KEY = /^AIza[\w-]{35}$/;
+const tail = (key) => (key ? `…${key.slice(-4)}` : 'none');
 
 export class SetupStore {
   constructor({ dataDir, env }) {
@@ -48,6 +52,14 @@ export class SetupStore {
         const url = clean(patch.viewerUrl).replace(/\/+$/, '');
         if (url && !/^https:\/\/[^\s/]+(\/[^\s]*)?$/i.test(url)) throw Object.assign(new Error('The player address must start with https://'), { status: 400 });
         this.saved.viewerUrl = url;
+      } else if (key === 'driveApiKey') {
+        const apiKey = cleanKey(patch.driveApiKey);
+        if (apiKey && !API_KEY.test(apiKey)) throw Object.assign(new Error("That doesn't look like a Google API key: it starts with AIza and is 39 characters long. Copy it again from Google Cloud, APIs and services, Credentials."), { status: 400 });
+        this.saved.driveApiKey = apiKey;
+      } else if (key === 'googleClientId') {
+        const id = clean(patch.googleClientId);
+        if (id && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(id)) throw Object.assign(new Error('That is not an OAuth client ID: it ends with .apps.googleusercontent.com.'), { status: 400 });
+        this.saved.googleClientId = id;
       } else if (key === 'githubRepo') {
         // owner/repo, also accepted as a github.com address
         const m = /^(?:https?:\/\/github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(clean(patch.githubRepo));
@@ -101,7 +113,7 @@ const FIX = {
   vercel: {
     reach: 'Check it, and that the deployment on Vercel finished.',
     missing: "Not published yet, or that isn't the player's address. Check the deployment on Vercel finished.",
-    key: 'On Vercel: Settings, Environment Variables, update DRIVE_API_KEY, then Deployments, Redeploy.',
+    key: 'If the key on this page is the right one: on Vercel open Settings, Environment Variables, set DRIVE_API_KEY to it (for Production), then Deployments, Redeploy. A changed variable only reaches the player after a redeploy.',
     short: 'On Vercel: Deployments, Redeploy (the latest build adds them).',
   },
   github: {
@@ -163,7 +175,14 @@ export async function checkPlayer(viewerUrl, apiKey, host) {
   const text = await res.text();
   const m = /"driveApiKey"\s*:\s*"([^"]*)"/.exec(text);
   if (!m) return { ok: false, message: "That address doesn't look like a BugSnap player." };
-  if (apiKey && m[1] !== apiKey) return { ok: false, message: `The player uses a different API key. ${fix.key}` };
+  const playerKey = cleanKey(m[1]);
+  if (apiKey && playerKey !== cleanKey(apiKey)) {
+    // Say which key is where: "different" alone left people guessing which one was wrong.
+    return {
+      ok: false,
+      message: `The player and this page have different API keys. Player: ${tail(playerKey)}, this page: ${tail(cleanKey(apiKey))}. Use the same key in both. ${fix.key}`,
+    };
+  }
   // The player is up; now ask Google whether this key may be used from the player's address
   // (keys limited to other websites fail here). A made-up file id: 404 means the key works.
   try {

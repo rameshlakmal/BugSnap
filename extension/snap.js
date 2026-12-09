@@ -1398,7 +1398,7 @@ function fillMeta(meta) {
   } catch {
     /* no URL */
   }
-  $('pageName').textContent = meta.title || host;
+  $('pageName').textContent = meta.title || host || (meta.source === 'pasted' ? 'Pasted image' : '');
   const rows = [
     ['Page', host + pathName],
     ['Size', `${canvas.width} × ${canvas.height}`],
@@ -1418,7 +1418,7 @@ function showEmpty(text) {
   $('wrap').hidden = true;
   $('empty').hidden = false;
   if (text) $('empty').querySelector('span:last-child').textContent = text;
-  document.querySelector('.toolbar').hidden = true;
+  document.querySelector('.rail').hidden = true;
   setState('error', 'Nothing to edit');
 }
 
@@ -1472,26 +1472,13 @@ function loadImage(src) {
       return;
     }
 
+    if (new URLSearchParams(location.search).has('paste')) return waitForImage();
     const { snapDraft } = await chrome.storage.session.get('snapDraft');
     // The image itself waits in the extension's cache (kept until it is saved on the server).
     const drafted = snapDraft && (await caches.open(SNAP_CACHE).then((c) => c.match(SNAP_DRAFT_URL)).catch(() => null));
     if (!snapDraft || !drafted) return showEmpty('Take one with the BugSnap panel or Alt+Shift+S. Saved ones can be edited from Recordings.');
     draft = { ...snapDraft, image: URL.createObjectURL(await drafted.blob()) };
-    await loadImage(draft.image);
-    canvas.width = base.naturalWidth;
-    canvas.height = base.naturalHeight;
-    render();
-    updateHistory();
-    fillMeta(draft.meta);
-    $('title').value = draft.meta.title || '';
-    $('desc').focus();
-    // Save straight away so the capture is never lost.
-    setState('saving', 'Saving…');
-    await createOnServer();
-    setState('saved', 'Saved');
-    fetchLink();
-    mountPanel();
-    if (version !== savedVersion) scheduleSave();
+    await openDraft();
   } catch (err) {
     setState('error', "Couldn't save");
     $('panelWait').hidden = true;
@@ -1499,3 +1486,145 @@ function loadImage(src) {
     if (editId && !base.naturalWidth) showEmpty(err.message);
   }
 })();
+
+/** A new capture: show it, then save it on the server straight away so it is never lost. */
+async function openDraft() {
+  await loadImage(draft.image);
+  canvas.width = base.naturalWidth;
+  canvas.height = base.naturalHeight;
+  render();
+  updateHistory();
+  fillMeta(draft.meta);
+  $('title').value = draft.meta.title || '';
+  $('desc').focus();
+  // Save straight away so the capture is never lost.
+  setState('saving', 'Saving…');
+  await createOnServer();
+  setState('saved', 'Saved');
+  fetchLink();
+  mountPanel();
+  if (version !== savedVersion) scheduleSave();
+}
+
+// ---------------------------------------------------------------- an image from elsewhere
+// snap.html?paste: a ticket from an image taken some other way (Snipping Tool, Print Screen, a
+// file). The clipboard is read straight away when the browser allows it; otherwise Ctrl+V, a
+// dropped file or "Choose a file". There is no page behind it, so no page address or steps.
+
+function waitForImage() {
+  const empty = $('empty');
+  empty.classList.add('paste');
+  empty.querySelector('[data-icon]').innerHTML = I['clipboard-text'] || '';
+  empty.querySelector('strong').textContent = 'Paste your image';
+  empty.querySelector('span:last-child').textContent = 'Press Ctrl+V, drop an image here, or choose a file.';
+  const pick = document.createElement('input');
+  pick.type = 'file';
+  pick.accept = 'image/*';
+  pick.hidden = true;
+  const choose = document.createElement('button');
+  choose.type = 'button';
+  choose.className = 'btn sm';
+  choose.textContent = 'Choose a file';
+  choose.addEventListener('click', () => pick.click());
+  pick.addEventListener('change', () => pick.files[0] && take(pick.files[0]));
+  empty.append(choose, pick);
+  $('wrap').hidden = true;
+  empty.hidden = false;
+  document.querySelector('.rail').hidden = true;
+  $('panelWait').querySelector('span').textContent = 'The form to share or report shows here once the image is in.';
+  $('panelWait').querySelector('svg').style.display = 'none';
+  setState('idle', 'Paste an image');
+  document.title = 'New from an image - BugSnap';
+
+  let done = false;
+  const imageOf = (items) => [...(items || [])].find((it) => it.kind === 'file' && it.type.startsWith('image/'))?.getAsFile();
+  const onPaste = (e) => {
+    const file = imageOf(e.clipboardData?.items);
+    if (!file) return showError('There is no image on the clipboard. Copy one first (Snipping Tool: Ctrl+C), then press Ctrl+V here.');
+    e.preventDefault();
+    take(file);
+  };
+  const stage = $('stage');
+  const onDragOver = (e) => {
+    if (![...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file')) return;
+    e.preventDefault();
+    stage.classList.add('drop');
+  };
+  const onDragLeave = (e) => e.target === stage && stage.classList.remove('drop');
+  const onDrop = (e) => {
+    e.preventDefault();
+    stage.classList.remove('drop');
+    const file = imageOf(e.dataTransfer?.items);
+    if (file) take(file);
+    else showError('That is not an image.');
+  };
+  document.addEventListener('paste', onPaste);
+  document.addEventListener('dragover', onDragOver);
+  document.addEventListener('dragleave', onDragLeave);
+  document.addEventListener('drop', onDrop);
+
+  async function take(blob) {
+    if (done) return;
+    done = true;
+    document.removeEventListener('paste', onPaste);
+    document.removeEventListener('dragover', onDragOver);
+    document.removeEventListener('dragleave', onDragLeave);
+    document.removeEventListener('drop', onDrop);
+    showError('');
+    try {
+      const png = await asPng(blob);
+      empty.hidden = true;
+      $('wrap').hidden = false;
+      document.querySelector('.rail').hidden = false;
+      $('panelWait').querySelector('span').textContent = 'Saving the screenshot…';
+      $('panelWait').querySelector('svg').style.display = '';
+      document.title = 'Screenshot - BugSnap';
+      const platform = await chrome.runtime.getPlatformInfo().catch(() => ({}));
+      draft = {
+        image: URL.createObjectURL(png),
+        meta: {
+          type: 'screenshot',
+          mode: 'screenshot',
+          source: 'pasted',
+          title: '',
+          takenAt: new Date().toISOString(),
+          recordedAt: new Date().toISOString(),
+          platform: { os: platform.os, arch: platform.arch },
+          extensionVersion: chrome.runtime.getManifest().version,
+        },
+      };
+      await openDraft();
+    } catch (err) {
+      setState('error', "Couldn't save");
+      $('panelWait').hidden = true;
+      showError(err.message, false);
+    }
+  }
+
+  // Straight from the clipboard when the browser lets this page read it (no Ctrl+V needed).
+  (async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) return take(await item.getType(type));
+      }
+    } catch {
+      /* not allowed, or the page isn't focused yet: Ctrl+V works */
+    }
+  })();
+}
+
+/** The server stores screenshots as PNG: other formats (JPEG, WebP, …) are converted. */
+async function asPng(blob) {
+  if (blob.type === 'image/png') return blob;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(blob);
+  } catch {
+    throw new Error("That image couldn't be opened. Try a PNG or JPEG.");
+  }
+  const c = new OffscreenCanvas(bitmap.width, bitmap.height);
+  c.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return c.convertToBlob({ type: 'image/png' });
+}

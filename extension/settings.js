@@ -627,6 +627,81 @@ $('openLibrary').addEventListener('click', openLibrary);
 $('openLibrary2').addEventListener('click', openLibrary);
 $('version').textContent = `Version ${chrome.runtime.getManifest().version}`;
 
+// ---- Updates (server/src/update.js): the server downloads the new version into BugSnap's folder,
+// restarts, and the extension then reloads itself from that folder.
+const ago = (iso) => {
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return min < 1 ? 'just now' : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : new Date(iso).toLocaleDateString();
+};
+function showUpdate(u) {
+  const ready = u.available && u.latest;
+  setPill($('updatePill'), ready ? `${u.latest.version} is out` : u.latest || !u.error ? 'Up to date' : '', ready ? 'warn' : u.error ? '' : 'ok');
+  $('updateNow').hidden = !u.canInstall;
+  $('updateCheck').hidden = Boolean(u.canInstall);
+  let sub;
+  if (u.error) sub = u.error;
+  else if (!u.repo) sub = 'Updates are turned off for this copy.';
+  else if (ready && u.installNote) sub = u.installNote;
+  else if (ready) sub = `Version ${u.latest.version} is ready. Your recordings and settings stay as they are.`;
+  else if (!u.latest) sub = 'No release published yet.';
+  else sub = `You have the latest version. Checked ${ago(u.checkedAt)}.`;
+  $('updateSub').textContent = sub;
+  // GitHub's generated notes: "## What's Changed", "* Fix … by @name in https://…/pull/3",
+  // "**Full Changelog**: …". Shown as plain bullets.
+  const notes = ready
+    ? String(u.latest.notes || '')
+        .replace(/\r/g, '')
+        .replace(/^.*Full Changelog.*$/gim, '')
+        .replace(/^#+\s*What's Changed\s*$/gim, '')
+        .replace(/^#+\s*/gm, '')
+        .replace(/ by @\S+ in \S+$/gm, '')
+        .replace(/^\s*[*-]\s+/gm, '• ')
+        .replace(/\*\*/g, '')
+        .trim()
+    : '';
+  $('updateNotes').textContent = notes ? `What's new\n${notes}` : '';
+  $('updateNotes').hidden = !notes;
+}
+async function loadUpdate(check = false) {
+  try {
+    showUpdate(await api('GET', `/api/update${check ? '?check=1' : ''}`));
+  } catch (err) {
+    setPill($('updatePill'), '');
+    $('updateSub').textContent = err.message;
+  }
+}
+$('updateCheck').addEventListener('click', () => {
+  $('updateSub').textContent = 'Checking…';
+  loadUpdate(true);
+});
+$('updateNow').addEventListener('click', async () => {
+  const btn = $('updateNow');
+  btn.disabled = true;
+  $('updateSub').textContent = 'Downloading and installing… (about a minute)';
+  try {
+    const done = await api('POST', '/api/update/install');
+    if (!done.restartsItself) {
+      $('updateSub').textContent = `Version ${done.version} is installed. Start the BugSnap server again (npm start), then reload this page.`;
+      return;
+    }
+    $('updateSub').textContent = `Version ${done.version} is installed. Restarting BugSnap…`;
+    // Wait for the server to come back with the new version, then reload the extension
+    // (this page closes and opens again).
+    for (let i = 0; i < 90; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const v = await fetch(`${server}/api/version`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+      if (v?.version === done.version) {
+        await chrome.runtime.sendMessage({ type: 'update:reload' }).catch(() => {});
+        return;
+      }
+    }
+    $('updateSub').textContent = 'Installed, but the server has not come back yet. Restart your computer if it stays like this.';
+  } catch (err) {
+    $('updateSub').textContent = err.message;
+    btn.disabled = false;
+  }
+});
+
 // Highlight the section in view.
 const links = [...document.querySelectorAll('.nav a')];
 const observer = new IntersectionObserver(
@@ -661,6 +736,7 @@ window.addEventListener('focus', () => {
   $('uploadToken').value = prefs.uploadToken;
   loadShortcuts();
   await checkServer();
+  loadUpdate();
   if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
 })();
 

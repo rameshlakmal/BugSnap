@@ -35,6 +35,7 @@ jobs:
       - run: BASE_URL=http://localhost:4813 node test/smoke.js
       - run: node test/drive-mock.js
       - run: node test/integrations-mock.js
+      - run: node test/update-test.js
       - name: Server log
         if: always()
         run: cat "$RUNNER_TEMP/server.log" || true
