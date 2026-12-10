@@ -32,6 +32,15 @@
   let saved = null; // { entry, until, copied } after a recording is saved
   let savedHover = false;
 
+  // Drawing on the page while recording. The ink is part of the page, so the video shows it.
+  // Shapes are kept in page coordinates, so they stay on the right spot when the page scrolls.
+  const INKS = [
+    { name: 'Red', value: '#ff4747' },
+    { name: 'Yellow', value: '#ffd60a' },
+    { name: 'White', value: '#ffffff' },
+  ];
+  const draw = { on: false, tool: 'pen', color: INKS[0].value, shapes: [], current: null, canvas: null, ctx: null };
+
   const control = (action) => {
     try {
       chrome.runtime.sendMessage({ type: 'control', action }).catch(() => {});
@@ -139,6 +148,17 @@
       display: flex; gap: 8px; align-items: center; opacity: 0; transition: opacity .12s ease;
     }
     .tip.on { opacity: 1; }
+    .ink {
+      position: fixed; inset: 0; z-index: 2147483646; width: 100vw; height: 100vh;
+      cursor: crosshair; touch-action: none; transition: opacity .25s ease;
+    }
+    .ink.off { pointer-events: none; opacity: 0; }
+    .tool.on { background: rgb(255 255 255 / .16); }
+    .swatch { width: 28px; min-width: 28px; padding: 0; }
+    .swatch i { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); }
+    .swatch.on i { box-shadow: 0 0 0 2px rgb(21 21 24), 0 0 0 4px currentColor; }
+    .done { background: #fafafa; color: #18181b; padding: 0 12px; }
+    .done:hover { background: #fff; }
     .tip .k { font-size: 11px; font-weight: 600; padding: 3px 5px; border-radius: 5px; background: rgb(255 255 255 / .14); color: rgb(255 255 255 / .85); }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   `;
@@ -162,6 +182,7 @@
   /** Remove the pill; fades out unless it must vanish at once (end of countdown). */
   function destroy(immediate = true) {
     clearInterval(tick);
+    stopDrawing(true);
     if (!immediate && els?.wrap && host) {
       const old = host;
       els.wrap.classList.add('leaving');
@@ -363,6 +384,8 @@
       return;
     }
 
+    if (status !== 'recording' && status !== 'paused') stopDrawing(true);
+
     if (status === 'stopping') {
       bar.append(el('span', 'label'), spinner(), el('span', 'label', 'Saving…'));
       bar.firstChild.style.padding = '0 2px';
@@ -371,8 +394,15 @@
     }
 
     if (collapsed) {
+      stopDrawing(true);
       bar.classList.add('mini');
       bar.append(btn({ cls: 'iconbtn', label: 'Show controls', html: el('span', `dot${status === 'paused' ? ' paused' : ''}`), onClick: () => { collapsed = false; render(); } }));
+      els.wrap.replaceChildren(bar);
+      return;
+    }
+
+    if (draw.on) {
+      drawBar(bar);
       els.wrap.replaceChildren(bar);
       return;
     }
@@ -399,8 +429,186 @@
         confirmTimer = setTimeout(() => confirm.isConnected && confirm.replaceWith(discard), 3000);
       },
     });
-    bar.append(discard, btn({ cls: 'iconbtn', label: 'Minimise', iconName: 'minus', onClick: () => { collapsed = true; render(); } }));
+    bar.append(
+      btn({ cls: 'iconbtn', label: 'Draw on the page', iconName: 'pen-nib', onClick: startDrawing }),
+      discard,
+      btn({ cls: 'iconbtn', label: 'Minimise', iconName: 'minus', onClick: () => { collapsed = true; render(); } }),
+    );
     els.wrap.replaceChildren(bar);
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  function drawBar(bar) {
+    const sq = el('span', 'sq');
+    bar.append(grip(), btn({ cls: 'iconbtn stop', label: 'Stop and save', kbd: 'Alt+Shift+X', html: sq, onClick: () => control('stop') }));
+    els.clock = el('span', `clock${rec?.status === 'paused' ? ' paused' : ''}`, fmt(elapsedMs(rec)));
+    bar.append(els.clock, el('span', 'sep'));
+    const tools = [
+      { tool: 'pen', label: 'Pen', iconName: 'pencil-simple' },
+      { tool: 'arrow', label: 'Arrow', iconName: 'arrow-up-right' },
+      { tool: 'box', label: 'Box', iconName: 'square' },
+    ];
+    for (const t of tools) {
+      bar.append(btn({ cls: `iconbtn tool${draw.tool === t.tool ? ' on' : ''}`, label: t.label, iconName: t.iconName, onClick: () => { draw.tool = t.tool; render(); } }));
+    }
+    bar.append(el('span', 'sep'));
+    for (const c of INKS) {
+      const dot = el('i');
+      dot.style.background = c.value;
+      const b = btn({ cls: `swatch${draw.color === c.value ? ' on' : ''}`, label: c.name, html: dot, onClick: () => { draw.color = c.value; render(); } });
+      b.style.color = c.value;
+      bar.append(b);
+    }
+    bar.append(
+      el('span', 'sep'),
+      btn({ cls: 'iconbtn', label: 'Undo', kbd: 'Ctrl+Z', iconName: 'arrow-u-up-left', onClick: undoInk }),
+      btn({ cls: 'iconbtn', label: 'Clear the drawing', iconName: 'trash', onClick: () => { draw.shapes = []; paint(); } }),
+      btn({ cls: 'done', label: 'Stop drawing (clears it)', kbd: 'Esc', iconName: 'check', text: 'Done', onClick: () => stopDrawing() }),
+    );
+  }
+
+  function startDrawing() {
+    if (draw.on || !root) return;
+    draw.on = true;
+    if (!draw.canvas) {
+      draw.canvas = document.createElement('canvas');
+      draw.canvas.className = 'ink';
+      draw.canvas.addEventListener('pointerdown', inkDown);
+      draw.canvas.addEventListener('pointermove', inkMove);
+      draw.canvas.addEventListener('pointerup', inkUp);
+      draw.canvas.addEventListener('pointercancel', inkUp);
+      draw.ctx = draw.canvas.getContext('2d');
+    }
+    // Under the pill (same stacking level, earlier in the tree), over everything on the page.
+    root.insertBefore(draw.canvas, els.wrap);
+    draw.canvas.classList.remove('off');
+    sizeInk();
+    window.addEventListener('resize', sizeInk);
+    window.addEventListener('scroll', paint, { passive: true });
+    window.addEventListener('keydown', inkKeys, true);
+    render();
+  }
+
+  /** Leave drawing mode; the ink fades away (or goes at once when the pill is removed). */
+  function stopDrawing(immediate = false) {
+    if (!draw.on) return;
+    draw.on = false;
+    draw.current = null;
+    window.removeEventListener('resize', sizeInk);
+    window.removeEventListener('scroll', paint);
+    window.removeEventListener('keydown', inkKeys, true);
+    const c = draw.canvas;
+    const clear = () => {
+      if (draw.on) return; // drawing again before the fade ended
+      draw.shapes = [];
+      c?.remove();
+    };
+    if (immediate || !c) clear();
+    else {
+      c.classList.add('off');
+      setTimeout(clear, 260);
+    }
+    if (!immediate) render();
+  }
+
+  function inkKeys(e) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      stopDrawing();
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      e.stopPropagation();
+      undoInk();
+    }
+  }
+
+  function undoInk() {
+    draw.shapes.pop();
+    paint();
+  }
+
+  function sizeInk() {
+    const c = draw.canvas;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(window.innerWidth * dpr);
+    c.height = Math.round(window.innerHeight * dpr);
+    paint();
+  }
+
+  const pagePoint = (e) => ({ x: e.clientX + window.scrollX, y: e.clientY + window.scrollY });
+
+  function inkDown(e) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    draw.canvas.setPointerCapture(e.pointerId);
+    const p = pagePoint(e);
+    draw.current = { tool: draw.tool, color: draw.color, points: [p, p] };
+    paint();
+  }
+
+  function inkMove(e) {
+    if (!draw.current) return;
+    const p = pagePoint(e);
+    if (draw.current.tool === 'pen') draw.current.points.push(p);
+    else draw.current.points[1] = p;
+    paint();
+  }
+
+  function inkUp() {
+    const s = draw.current;
+    draw.current = null;
+    if (!s) return;
+    const [a, b] = [s.points[0], s.points[s.points.length - 1]];
+    // A tap with the arrow or box tool draws nothing; a pen tap leaves a dot.
+    if (s.tool === 'pen' || Math.hypot(b.x - a.x, b.y - a.y) > 6) draw.shapes.push(s);
+    paint();
+  }
+
+  function paint() {
+    const { canvas: c, ctx } = draw;
+    if (!c || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.setTransform(dpr, 0, 0, dpr, -window.scrollX * dpr, -window.scrollY * dpr);
+    for (const s of draw.current ? [...draw.shapes, draw.current] : draw.shapes) paintShape(ctx, s);
+  }
+
+  function paintShape(ctx, s) {
+    const pts = s.points;
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // A thin dark edge keeps the ink readable on light and dark pages.
+    for (const pass of [0, 1]) {
+      ctx.strokeStyle = pass ? s.color : 'rgb(0 0 0 / .35)';
+      ctx.lineWidth = pass ? 4 : 7;
+      ctx.beginPath();
+      if (s.tool === 'pen') {
+        ctx.moveTo(a.x, a.y);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const m = { x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2 };
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, m.x, m.y);
+        }
+        ctx.lineTo(b.x, b.y);
+      } else if (s.tool === 'box') {
+        const x = Math.min(a.x, b.x);
+        const y = Math.min(a.y, b.y);
+        ctx.roundRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y), 6);
+      } else {
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        const head = Math.min(22, Math.max(12, Math.hypot(b.x - a.x, b.y - a.y) / 3));
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.moveTo(b.x - head * Math.cos(ang - 0.45), b.y - head * Math.sin(ang - 0.45));
+        ctx.lineTo(b.x, b.y);
+        ctx.lineTo(b.x - head * Math.cos(ang + 0.45), b.y - head * Math.sin(ang + 0.45));
+      }
+      ctx.stroke();
+    }
   }
 
   function enableDrag(handle) {

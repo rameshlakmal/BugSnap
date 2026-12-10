@@ -5,6 +5,7 @@
 // key for Anthropic, OpenAI, Google Gemini or OpenRouter, or local models through Ollama. Claude Code runs in print mode (-p), restricted (no shell or code
 // tools), with no MCP servers and no saved session, in an empty working folder.
 import { isPrimaryNetwork } from './storage/local.js';
+import { describeNotes } from './notes.js';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -470,6 +471,12 @@ function buildPrompt(c) {
   lines.push('Captured steps (time, action):');
   lines.push(...(c.steps.length ? c.steps : ['(none captured)']));
   lines.push('');
+  if (c.notes?.length) {
+    // Drawn on the video by the reporter: they point at the problem, so weigh them like the description.
+    lines.push('Notes the reporter drew on the video (time, what):');
+    lines.push(...c.notes);
+    lines.push('');
+  }
   lines.push('Console errors and warnings:');
   lines.push(...(c.console.length ? c.console : ['(none)']));
   lines.push('');
@@ -525,6 +532,7 @@ export function reportContext({ record, events, link, description, kind }) {
     duration: record.durationMs ? t(Math.round(record.durationMs / 1000)) : 'unknown',
     env: [env.browser, env.os || meta.platform?.os, `window ${size(meta.window)}`, `viewport ${size(meta.viewport)}`, env.timeZone].filter(Boolean).join(', '),
     steps,
+    notes: describeNotes(record.notes),
     console: consoleLines,
     network,
   };

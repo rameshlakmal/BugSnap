@@ -14,7 +14,8 @@
     "test:drive": "node test/drive-mock.js",
     "user": "node --env-file-if-exists=.env scripts/user.js",
     "test:integrations": "node test/integrations-mock.js",
-    "test:update": "node test/update-test.js"
+    "test:update": "node test/update-test.js",
+    "test:notes": "node test/notes-test.js"
   },
   "bugsnap": {
     "updates": "rameshlakmal/BugSnap"

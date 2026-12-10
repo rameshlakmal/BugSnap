@@ -36,6 +36,7 @@ jobs:
       - run: node test/drive-mock.js
       - run: node test/integrations-mock.js
       - run: node test/update-test.js
+      - run: node test/notes-test.js
       - name: Server log
         if: always()
         run: cat "$RUNNER_TEMP/server.log" || true

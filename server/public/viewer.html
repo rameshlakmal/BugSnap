@@ -52,9 +52,27 @@
         <div class="stage" id="stage">
           <div class="screen" id="screen">
             <video id="video" playsinline preload="metadata"></video>
+            <svg class="notes" id="notes" aria-hidden="true"></svg>
             <a class="shot" id="shotLink" target="_blank" rel="noopener" data-tip="Open full size" hidden><img id="shot" alt="Screenshot" /></a>
             <button class="bigplay" id="bigPlay" data-tip="Play" hidden><span class="icon" data-icon="play-fill"></span></button>
             <div class="state" id="stageState" hidden><span class="icon spin" data-icon="spinner-gap"></span><strong id="stageTitle"></strong><span id="stageText"></span></div>
+          </div>
+          <div class="notebar" id="noteBar" role="toolbar" aria-label="Draw on this moment" hidden>
+            <button class="nb on" data-ntool="pen" data-tip="Pen"><span class="icon" data-icon="pencil-simple"></span></button>
+            <button class="nb" data-ntool="arrow" data-tip="Arrow"><span class="icon" data-icon="arrow-up-right"></span></button>
+            <button class="nb" data-ntool="box" data-tip="Box"><span class="icon" data-icon="square"></span></button>
+            <button class="nb" data-ntool="text" data-tip="Text"><span class="icon" data-icon="text-t"></span></button>
+            <span class="nsep"></span>
+            <button class="nb sw on" data-ncolor="#ff4747" data-tip="Red"><i style="background:#ff4747"></i></button>
+            <button class="nb sw" data-ncolor="#ffd60a" data-tip="Yellow"><i style="background:#ffd60a"></i></button>
+            <button class="nb sw" data-ncolor="#ffffff" data-tip="White"><i style="background:#ffffff"></i></button>
+            <span class="nsep"></span>
+            <label class="ndur" data-tip="How long it stays on screen"><span class="icon" data-icon="clock"></span><select id="noteDur" aria-label="Show for"><option value="2">2 s</option><option value="4" selected>4 s</option><option value="8">8 s</option><option value="15">15 s</option></select></label>
+            <button class="nb" id="noteUndo" data-tip="Undo" data-kbd="Ctrl+Z"><span class="icon" data-icon="arrow-u-up-left"></span></button>
+            <button class="nb" id="noteDelete" data-tip="Delete this note"><span class="icon" data-icon="trash"></span></button>
+            <span class="nsep"></span>
+            <button class="nb label" id="noteCancel" data-kbd="Esc">Cancel</button>
+            <button class="nb label primary" id="noteSave">Save</button>
           </div>
           <div class="controls" id="controls">
             <div class="track" id="track" role="slider" aria-label="Seek" tabindex="0">
@@ -70,6 +88,7 @@
               <button class="cbtn" id="muteBtn" data-tip="Mute" data-kbd="M"><span class="icon" data-icon="speaker-high"></span></button>
               <span class="time" id="clock">0:00 / 0:00</span>
               <span class="spacer"></span>
+              <button class="cbtn" id="noteBtn" data-tip="Draw on this moment" data-kbd="D" data-local-only><span class="icon" data-icon="pen-nib"></span></button>
               <button class="cbtn" id="frameBtn" data-tip="Capture this frame" data-kbd="S"><span class="icon" data-icon="camera"></span></button>
               <button class="cbtn text" id="speedBtn" data-tip="Playback speed">1x</button>
               <button class="cbtn" id="fullBtn" data-tip="Full screen" data-kbd="F"><span class="icon" data-icon="corners-out"></span></button>

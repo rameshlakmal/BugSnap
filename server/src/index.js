@@ -16,6 +16,7 @@ import { Auth } from './auth.js';
 import { SetupStore, guessPlayerUrl, checkPlayer, playerTakesShortLinks } from './setup.js';
 import { Integrations } from './integrations.js';
 import { Updater, installedVersion, restartSoon } from './update.js';
+import { cleanNotes, trimNotes } from './notes.js';
 
 const storage = new LocalStorage(config.dataDir, { maxRecordingBytes: config.maxRecordingBytes });
 await storage.init();
@@ -504,19 +505,21 @@ app.delete('/api/recordings/:id', uploaderOrLocal, async (req, res, next) => {
   }
 });
 
-// Title and description, set on the review screen after recording.
-app.patch('/api/recordings/:id', localOrToken, express.json({ limit: '64kb' }), async (req, res, next) => {
+// Title and description, set on the review screen after recording; notes drawn on the video.
+app.patch('/api/recordings/:id', localOrToken, express.json({ limit: '1mb' }), async (req, res, next) => {
   try {
     const clean = (v, max) => (typeof v === 'string' ? v.replace(/\s+$/g, '').slice(0, max) : undefined);
     const title = clean(req.body?.title, 200);
     const description = clean(req.body?.description, 5000);
+    const notes = req.body?.notes === undefined ? undefined : cleanNotes(req.body.notes);
     const record = await storage.updateWith(req.params.id, (r) => {
       r.meta = { ...r.meta };
       if (title !== undefined) r.meta.title = title.trim() || r.meta.title;
       if (description !== undefined) r.meta.description = description;
+      if (notes !== undefined && r.type !== 'screenshot') r.notes = notes;
     });
     if (record.drive?.status === 'done' && drive.connected) queueManifestRefresh(record.id);
-    res.json({ id: record.id, title: record.meta.title, description: record.meta.description || '' });
+    res.json({ id: record.id, title: record.meta.title, description: record.meta.description || '', notes: record.notes || [] });
   } catch (err) {
     next(err);
   }
@@ -1365,6 +1368,7 @@ async function trimRecording(id, { start: from, end: to } = {}) {
       r.pauses = [];
       r.eventCounts = countEvents(kept);
       r.frames = frames;
+      if (r.notes?.length) r.notes = trimNotes(r.notes, start, end);
       r.videoRev = (r.videoRev || 0) + 1;
       r.processing = { ...(r.processing || {}), trimmed: true };
     });

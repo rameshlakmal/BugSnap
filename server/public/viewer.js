@@ -366,7 +366,9 @@ function render() {
     renderSteps();
     renderConsole();
     renderNetwork();
+    if (!notes.edit) notes.list = Array.isArray(rec.notes) ? rec.notes : [];
     renderMarkers();
+    paintNotes(true);
   }
   renderInfo();
   renderReport();
@@ -1285,7 +1287,263 @@ function renderMarkers() {
       m._label = `${fmt(off)}  ${label(e).split('\n')[0]}`;
       return m;
     }),
+    ...notes.list.map((n) => {
+      const m = h('div', { class: 'marker note', style: `left:${Math.min(100, (n.t / total) * 100)}%` });
+      m._label = `${fmt(n.t)}  ${n.shapes.find((s) => s.kind === 'text')?.text || 'Note'}`;
+      return m;
+    }),
   );
+}
+
+// ---------------------------------------------------------------- notes drawn on the video
+// A note: at a moment of the video (t), a few shapes shown for dur seconds. Points are fractions
+// of the video frame, so notes stay put at any player size. Stored on the recording (PATCH).
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const notes = { list: [], edit: null, tool: 'pen', color: '#ff4747', drawing: null, shownKey: '', input: null };
+const canEditNotes = () => !driveMode && !embedded && rec && !isShot() && rec.status === 'ready' && !fallbackActive;
+const noteAt = (t) => notes.list.find((n) => t >= n.t - 0.05 && t < n.t + n.dur);
+
+/** Where the picture is inside the video element (object-fit: contain leaves bars). */
+function noteFrame() {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const W = video.clientWidth;
+  const H = video.clientHeight;
+  if (!vw || !vh || !W || !H) return null;
+  const s = Math.min(W / vw, H / vh);
+  const w = vw * s;
+  const hh = vh * s;
+  return { x: video.offsetLeft + (W - w) / 2, y: video.offsetTop + (H - hh) / 2, w, h: hh };
+}
+
+function svgEl(tag, attrs) {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+}
+
+function shapePath(s, f) {
+  const P = s.pts.map(([x, y]) => [x * f.w, y * f.h]);
+  const [a, b] = [P[0], P[P.length - 1]];
+  if (s.kind === 'pen') {
+    if (P.length < 3) return `M${a[0]},${a[1]} L${b[0] + 0.01},${b[1]}`;
+    let d = `M${a[0]},${a[1]}`;
+    for (let i = 1; i < P.length - 1; i++) d += ` Q${P[i][0]},${P[i][1]} ${(P[i][0] + P[i + 1][0]) / 2},${(P[i][1] + P[i + 1][1]) / 2}`;
+    return `${d} L${b[0]},${b[1]}`;
+  }
+  if (s.kind === 'box') {
+    const x = Math.min(a[0], b[0]);
+    const y = Math.min(a[1], b[1]);
+    const w = Math.abs(b[0] - a[0]);
+    const hh = Math.abs(b[1] - a[1]);
+    const r = Math.min(6, w / 2, hh / 2);
+    return `M${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + hh - r} Q${x + w},${y + hh} ${x + w - r},${y + hh} H${x + r} Q${x},${y + hh} ${x},${y + hh - r} V${y + r} Q${x},${y} ${x + r},${y} Z`;
+  }
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const head = Math.min(f.w * 0.025, Math.max(10, Math.hypot(b[0] - a[0], b[1] - a[1]) / 3));
+  const wing = (d) => `${b[0] - head * Math.cos(ang + d)},${b[1] - head * Math.sin(ang + d)}`;
+  return `M${a[0]},${a[1]} L${b[0]},${b[1]} M${wing(-0.45)} L${b[0]},${b[1]} L${wing(0.45)}`;
+}
+
+function shapeNode(s, f) {
+  const sw = Math.max(2.5, f.w / 300);
+  if (s.kind === 'text') {
+    const size = Math.max(13, f.h * 0.045);
+    const t = svgEl('text', { x: s.pts[0][0] * f.w, y: s.pts[0][1] * f.h + size * 0.35, fill: s.color, 'font-size': size, 'stroke-width': size / 6 });
+    t.textContent = s.text;
+    return t;
+  }
+  const g = svgEl('g', { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  const d = shapePath(s, f);
+  g.append(svgEl('path', { d, stroke: 'rgb(0 0 0 / .35)', 'stroke-width': sw + 3 }), svgEl('path', { d, stroke: s.color, 'stroke-width': sw }));
+  return g;
+}
+
+/** Draw the notes for this moment (or the one being edited). Cheap when nothing changed. */
+function paintNotes(force = false) {
+  const svg = $('notes');
+  const f = isShot() || fallbackActive ? null : noteFrame();
+  const t = video.currentTime || 0;
+  const visible = notes.edit ? [] : notes.list.filter((n) => t >= n.t - 0.05 && t < n.t + n.dur);
+  const key = f ? `${f.x},${f.y},${f.w},${f.h}|${visible.map((n) => n.id).join(',')}` : '';
+  if (!force && !notes.edit && key === notes.shownKey) return;
+  notes.shownKey = key;
+  if (!f) return svg.replaceChildren();
+  Object.assign(svg.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` });
+  svg.setAttribute('viewBox', `0 0 ${f.w} ${f.h}`);
+  const shapes = notes.edit ? [...notes.edit.shapes, ...(notes.drawing ? [notes.drawing] : [])] : visible.flatMap((n) => n.shapes);
+  svg.replaceChildren(...shapes.map((s) => shapeNode(s, f)));
+}
+
+function setNotes(list) {
+  notes.list = Array.isArray(list) ? list : [];
+  renderMarkers();
+  paintNotes(true);
+}
+
+function startNote() {
+  if (!canEditNotes() || notes.edit) return;
+  video.pause();
+  const t = video.currentTime || 0;
+  const cur = noteAt(t);
+  notes.edit = cur
+    ? { id: cur.id, t: cur.t, dur: cur.dur, shapes: cur.shapes.map((s) => ({ ...s, pts: s.pts.map((p) => [...p]) })), existing: true }
+    : { id: '', t: Math.round(t * 100) / 100, dur: Number($('noteDur').value) || 4, shapes: [], existing: false };
+  $('noteDur').value = String(notes.edit.dur);
+  if (![...$('noteDur').options].some((o) => o.selected)) $('noteDur').value = '4';
+  $('noteDelete').hidden = !cur;
+  $('stage').classList.add('annotating');
+  $('noteBar').hidden = false;
+  paintNotes(true);
+}
+
+function endNote() {
+  closeNoteInput(false);
+  notes.edit = null;
+  notes.drawing = null;
+  $('stage').classList.remove('annotating');
+  $('noteBar').hidden = true;
+  paintNotes(true);
+}
+
+async function storeNotes(list) {
+  const r = await fetch(`/api/recordings/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notes: list }),
+  });
+  if (!r.ok) throw new Error(`Could not save (${r.status})`);
+  const out = await r.json();
+  rec.notes = out.notes;
+  setNotes(out.notes);
+}
+
+async function saveNote({ remove = false } = {}) {
+  const e = notes.edit;
+  if (!e) return;
+  closeNoteInput(true);
+  if (!e.shapes.length && !e.existing) return endNote();
+  const others = notes.list.filter((n) => n.id !== e.id || !e.existing);
+  const list = remove || !e.shapes.length ? others : [...others, { id: e.id || undefined, t: e.t, dur: e.dur, shapes: e.shapes }];
+  const btn = $('noteSave');
+  btn.disabled = true;
+  try {
+    await storeNotes(list);
+    endNote();
+  } catch (err) {
+    frameToast('error', err.message || 'Could not save the note.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function notePoint(ev) {
+  const r = $('notes').getBoundingClientRect();
+  return [Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height))];
+}
+
+/** Text tool: a box to type in, where the click was. Enter or clicking away keeps it. */
+function openNoteInput(p) {
+  closeNoteInput(true);
+  const f = noteFrame();
+  if (!f) return;
+  const input = h('input', { class: 'note-input', type: 'text', maxlength: '200', placeholder: 'Type, then Enter', 'aria-label': 'Note text' });
+  input.style.color = notes.color;
+  input.style.left = `${Math.min(f.x + p[0] * f.w, f.x + f.w - 160)}px`;
+  input.style.top = `${f.y + p[1] * f.h - 16}px`;
+  input._p = p;
+  input._color = notes.color;
+  input.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') closeNoteInput(true);
+    else if (ev.key === 'Escape') closeNoteInput(false);
+  });
+  input.addEventListener('blur', () => setTimeout(() => notes.input === input && closeNoteInput(true), 0));
+  $('screen').append(input);
+  notes.input = input;
+  setTimeout(() => input.focus(), 0);
+}
+
+function closeNoteInput(keep) {
+  const input = notes.input;
+  if (!input) return;
+  notes.input = null;
+  const text = input.value.replace(/\s+/g, ' ').trim();
+  if (keep && text && notes.edit) notes.edit.shapes.push({ kind: 'text', color: input._color, pts: [input._p], text: text.slice(0, 200) });
+  input.remove();
+  paintNotes(true);
+}
+
+{
+  const svg = $('notes');
+  svg.addEventListener('pointerdown', (ev) => {
+    if (!notes.edit || ev.button > 0) return;
+    ev.preventDefault();
+    const p = notePoint(ev);
+    if (notes.tool === 'text') return openNoteInput(p);
+    closeNoteInput(true);
+    svg.setPointerCapture(ev.pointerId);
+    notes.drawing = { kind: notes.tool, color: notes.color, pts: [p, p] };
+    paintNotes(true);
+  });
+  svg.addEventListener('pointermove', (ev) => {
+    const s = notes.drawing;
+    if (!s) return;
+    const p = notePoint(ev);
+    if (s.kind === 'pen') {
+      const last = s.pts[s.pts.length - 1];
+      if (Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.002 && s.pts.length < 400) s.pts.push(p);
+    } else s.pts[1] = p;
+    paintNotes(true);
+  });
+  const up = () => {
+    const s = notes.drawing;
+    notes.drawing = null;
+    if (!s || !notes.edit) return;
+    const f = noteFrame();
+    const [a, b] = [s.pts[0], s.pts[s.pts.length - 1]];
+    const far = f && Math.hypot((b[0] - a[0]) * f.w, (b[1] - a[1]) * f.h) > 6;
+    if (s.kind === 'pen' || far) notes.edit.shapes.push(s);
+    paintNotes(true);
+  };
+  svg.addEventListener('pointerup', up);
+  svg.addEventListener('pointercancel', up);
+
+  const pick = (attr, set) =>
+    document.querySelectorAll(`[${attr}]`).forEach((b) =>
+      b.addEventListener('click', () => {
+        set(b.getAttribute(attr));
+        document.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle('on', x === b));
+        $('notes').classList.toggle('texting', notes.tool === 'text');
+      }),
+    );
+  pick('data-ntool', (v) => (notes.tool = v));
+  pick('data-ncolor', (v) => (notes.color = v));
+  $('noteDur').addEventListener('change', () => notes.edit && (notes.edit.dur = Number($('noteDur').value) || 4));
+  $('noteUndo').addEventListener('click', () => {
+    notes.edit?.shapes.pop();
+    paintNotes(true);
+  });
+  $('noteDelete').addEventListener('click', () => saveNote({ remove: true }));
+  $('noteCancel').addEventListener('click', endNote);
+  $('noteSave').addEventListener('click', () => saveNote());
+  $('noteBtn')?.addEventListener('click', startNote);
+  new ResizeObserver(() => paintNotes(true)).observe($('screen'));
+}
+
+function noteKeys(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    endNote();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    notes.edit?.shapes.pop();
+    paintNotes(true);
+  } else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+    e.preventDefault();
+    saveNote();
+  }
 }
 
 function timelineDuration() {
@@ -1419,6 +1677,14 @@ function updateBuffered() {
 
 video.addEventListener('timeupdate', sync);
 video.addEventListener('seeked', sync);
+video.addEventListener('timeupdate', () => paintNotes());
+video.addEventListener('seeked', () => paintNotes());
+video.addEventListener('loadeddata', () => paintNotes(true));
+// While playing, a short note should not wait for the next timeupdate (4 a second) to appear or go.
+(function noteLoop() {
+  if (!video.paused && notes.list.length) paintNotes();
+  requestAnimationFrame(noteLoop);
+})();
 video.addEventListener('play', updatePlayState);
 video.addEventListener('pause', updatePlayState);
 video.addEventListener('ended', updatePlayState);
@@ -3530,6 +3796,7 @@ if (!driveMode) {
 
 document.addEventListener('keydown', (e) => {
   if (crOpen()) return crKeys(e);
+  if (notes.edit) return e.target === notes.input ? undefined : noteKeys(e);
   if (!$('review').hidden || ($('gh') && !$('gh').hidden)) return;
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
   if (e.target instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter')) return;
@@ -3542,6 +3809,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'f') toggleFull();
   else if (e.key === 'm') video.muted = !video.muted;
   else if (e.key === 's' && (!driveMode || ownerHere)) captureFrame();
+  else if (e.key === 'd') startNote();
 });
 
 load();

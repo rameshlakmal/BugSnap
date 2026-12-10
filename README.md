@@ -38,7 +38,7 @@ Writing a good bug report takes longer than finding the bug. BugSnap does the bo
 
 ### 🎥 Record a tab or your whole screen
 
-A small control bar sits at the bottom of the page while you record: countdown, pause, stop and discard. When you stop, the recording opens in a dialog right on top of the page you were testing (see below).
+A small control bar sits at the bottom of the page while you record: countdown, pause, stop and discard. Click the **pen** on it to draw on the page while you talk: pen, arrow or box, in red, yellow or white. The drawing is part of the video. **Done** (or Esc) clears it and gives you the page back; Ctrl+Z undoes the last mark. When you stop, the recording opens in a dialog right on top of the page you were testing (see below).
 
 <p align="center"><img src="docs/images/control-bar.png" alt="Recording control bar: starting, countdown, recording and paused states" width="420" /></p>
 
@@ -61,6 +61,7 @@ Video on the left, DevTools on the right, synced to the timeline.
 - **Steps**: `Clicks the "Pricing" link`, `Types "…" into the "Email" field`. Click a step to jump to that moment.
 - **Console**: errors and warnings, colour-coded and shown as red dots on the progress bar.
 - **Network**: a table like the browser's (name, method, status, domain, type, size, time and a waterfall) for every request: the page, scripts, styles, images, fonts, media, fetch/XHR and WebSockets. Filter by type or **Errors only**, and click a request for its headers, payload, response, timing breakdown or WebSocket messages. Passwords, tokens, cookies and auth headers are hidden.
+- **Draw on a moment**: pause where it goes wrong and press **D** (or the pen button). Add a box, an arrow, a freehand mark or a line of text, choose how long it stays on screen (2 to 15 seconds), and save. Notes show over the video when it reaches that moment, also on the share link, and are marked on the progress bar in yellow. The AI writer reads them too. Open the same moment again to change or delete a note. Trimming the video moves the notes with it.
 - **Capture a frame**: press **S** (or the camera button) to turn the current moment into a screenshot you can annotate. Captured frames appear as images in the recording's GitHub issue.
 - **Info**: browser, OS, window size, time zone and every page visited.
 - Keyboard controls (Space, J/L, M, F), resizable panel, and **Copy link at 0:07** to point at an exact moment.
@@ -219,6 +220,7 @@ Run the server on an always-on machine (for example a free Oracle Cloud VM) so y
 | **Alt+Shift+V** | New screenshot from an image you copied (Snipping Tool, Print Screen) |
 | **Ctrl+C** (in the editor) | Copy the annotated screenshot |
 | **S** (in the player) | Capture the current frame as a screenshot |
+| **D** (in the player) | Draw a note on the current moment |
 | **Ctrl+K** (in Recordings) | Search |
 
 Change them at `chrome://extensions/shortcuts`.
