@@ -1,4 +1,4 @@
-# Checks every push and pull request: the server's end-to-end test, the mock tests for Drive and
+# Checks every push and pull request: the server's end-to-end test, the mock tests for Drive, S3 and
 # the issue trackers, the install scripts, and that the extension and server copies stay in sync.
 name: CI
 
@@ -37,6 +37,8 @@ jobs:
       - run: node test/integrations-mock.js
       - run: node test/update-test.js
       - run: node test/notes-test.js
+      - run: node test/s3-mock.js
+      - run: PORT=4816 node test/s3-e2e.js
       - name: Server log
         if: always()
         run: cat "$RUNNER_TEMP/server.log" || true

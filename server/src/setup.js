@@ -6,7 +6,8 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const FIELDS = ['googleClientId', 'googleClientSecret', 'driveApiKey', 'viewerUrl', 'githubRepo', 'playerHost', 'storage', 'finished', 'shareBodies'];
+const FIELDS = ['googleClientId', 'googleClientSecret', 'driveApiKey', 'viewerUrl', 'githubRepo', 'playerHost', 'storage', 'finished', 'shareBodies', 's3Endpoint', 's3Region', 's3Bucket', 's3KeyId', 's3SecretKey', 's3PublicUrl'];
+const STORAGES = ['drive', 's3', 'local'];
 const HOSTS = ['vercel', 'github', 'other'];
 
 const clean = (v, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -46,7 +47,14 @@ export class SetupStore {
       if (!(key in patch)) continue;
       if (key === 'finished') this.saved.finished = Boolean(patch.finished);
       else if (key === 'shareBodies') this.saved.shareBodies = Boolean(patch.shareBodies);
-      else if (key === 'storage') this.saved.storage = patch.storage === 'local' ? 'local' : 'drive';
+      else if (key === 'storage') this.saved.storage = STORAGES.includes(patch.storage) ? patch.storage : 'drive';
+      else if (key === 's3Endpoint' || key === 's3PublicUrl') {
+        let url = clean(patch[key]).replace(/\/+$/, '');
+        // People paste the endpoint without https:// (Backblaze shows it that way).
+        if (url && !/^[a-z]+:\/\//i.test(url)) url = `https://${url}`;
+        if (url && !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/i.test(url)) throw Object.assign(new Error(`That isn't a web address: ${url}`), { status: 400 });
+        this.saved[key] = url;
+      } else if (key === 's3KeyId' || key === 's3SecretKey' || key === 's3Bucket' || key === 's3Region') this.saved[key] = cleanKey(patch[key]);
       else if (key === 'playerHost') this.saved.playerHost = HOSTS.includes(patch.playerHost) ? patch.playerHost : '';
       else if (key === 'viewerUrl') {
         const url = clean(patch.viewerUrl).replace(/\/+$/, '');
@@ -69,9 +77,16 @@ export class SetupStore {
     await this.persist();
   }
 
+  /** The S3 storage values, as src/s3.js wants them. */
+  s3Settings() {
+    const s = this.saved;
+    return { endpoint: s.s3Endpoint, region: s.s3Region, bucket: s.s3Bucket, accessKeyId: s.s3KeyId, secretAccessKey: s.s3SecretKey, publicUrl: s.s3PublicUrl };
+  }
+
   /** What the setup page shows. Secrets only as a hint. */
   status() {
     const secret = this.get('googleClientSecret');
+    const s3Secret = this.saved.s3SecretKey;
     const key = this.get('driveApiKey');
     return {
       storage: this.saved.storage || (this.get('googleClientId') ? 'drive' : null),
@@ -81,6 +96,12 @@ export class SetupStore {
       driveApiKey: key, // public by design: it ships inside the player
       viewerUrl: this.get('viewerUrl'),
       githubRepo: this.saved.githubRepo || '',
+      s3Endpoint: this.saved.s3Endpoint || '',
+      s3Region: this.saved.s3Region || '',
+      s3Bucket: this.saved.s3Bucket || '',
+      s3KeyId: this.saved.s3KeyId || '',
+      s3SecretKeyHint: s3Secret ? `…${s3Secret.slice(-4)}` : null,
+      s3PublicUrl: this.saved.s3PublicUrl || '',
       playerHost: this.saved.playerHost || guessHost(this.get('viewerUrl')),
       extensionFolder: path.join(repoRoot, 'extension'),
     };

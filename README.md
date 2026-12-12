@@ -10,7 +10,7 @@ Screen recordings and screenshots with console logs, network requests, user step
 
 ![Chrome](https://img.shields.io/badge/Chrome%20%2F%20Edge-Manifest%20V3-18181b?style=flat-square&logo=googlechrome&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-22.9%2B-18181b?style=flat-square&logo=nodedotjs&logoColor=white)
-![Google Drive](https://img.shields.io/badge/Sharing-Google%20Drive-18181b?style=flat-square&logo=googledrive&logoColor=white)
+![Sharing](https://img.shields.io/badge/Sharing-S3%20%C2%B7%20Google%20Drive-18181b?style=flat-square&logo=backblaze&logoColor=white)
 ![AI](https://img.shields.io/badge/AI%20reports-Claude%20%C2%B7%20OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Ollama-e5484d?style=flat-square)
 
 **[Install guide](INSTALL.md)** · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works)
@@ -130,14 +130,14 @@ Everything is on one page, opened from the gear in the extension: your name, ser
 ```mermaid
 flowchart LR
     A["🧩 Extension<br/>record · screenshot"] -->|video + logs| B["🖥️ Local server<br/>ffmpeg · AI · GitHub"]
-    B -->|upload, anyone with link| C["☁️ Google Drive"]
-    D["🌐 Public player<br/>Vercel · GitHub Pages"] -->|streams from| C
+    B -->|upload, anyone with link| C["☁️ Your bucket (S3)<br/>or Google Drive"]
+    D["🌐 Public player<br/>in the bucket · Vercel · GitHub Pages"] -->|streams from| C
     E["👀 Anyone with the link"] --> D
 ```
 
 1. The **extension** records the video and everything happening on the page.
-2. The **BugSnap server** (on your computer, or hosted for your team) makes the video seekable, builds the thumbnail and uploads it to **your Google Drive**.
-3. The **share link** opens a static player you host (Vercel, GitHub Pages or anywhere else) that streams straight from Drive. People watching don't need the server or an account.
+2. The **BugSnap server** (on your computer, or hosted for your team) makes the video seekable, builds the thumbnail and uploads it to **your own storage**: an S3 bucket (Backblaze B2, Cloudflare R2…) or your Google Drive.
+3. The **share link** opens a static player that streams straight from that storage. With S3 the player lives in the bucket itself; with Drive you host it (Vercel, GitHub Pages or anywhere else). People watching don't need the server or an account.
 
 Your API keys and tokens stay on the server, in `server/data`. They are never sent to the browser or to the public player.
 
@@ -163,9 +163,9 @@ Windows: double-click **`setup.cmd`**. macOS and Linux: run **`./setup.sh`** in 
 
 `http://localhost:4800/setup` walks you through it with a link for every step:
 
-1. **Where recordings go:** your Google Drive, or only this computer (nothing to set up).
-2. **Your Google app:** create it in Google Cloud and paste its client ID and secret. About 5 minutes.
-3. **Your share player:** host it free where you prefer. **Vercel**: import your copy, add `DRIVE_API_KEY`, Deploy. **GitHub Pages**: add the `DRIVE_API_KEY` variable, turn on Pages, run the **Player** action. **Anywhere else**: `npm run build:viewer` and upload the folder. [Step-by-step](INSTALL.md#4c-your-share-player-about-3-minutes).
+1. **Where recordings go:** cloud storage (S3, the easiest), your Google Drive, or only this computer (nothing to set up).
+2. **Cloud storage:** a public bucket and a key on Backblaze B2 (10 GB free), Cloudflare R2 or any S3 storage. Paste four values, click **Save and test**, done: the share player goes into the bucket too. [Step-by-step](INSTALL.md#3s-your-storage-about-5-minutes).
+3. **Or Google Drive:** create your Google app in Google Cloud and paste its client ID and secret (about 5 minutes), then host your share player: host it free where you prefer. **Vercel**: import your copy, add `DRIVE_API_KEY`, Deploy. **GitHub Pages**: add the `DRIVE_API_KEY` variable, turn on Pages, run the **Player** action. **Anywhere else**: `npm run build:viewer` and upload the folder. [Step-by-step](INSTALL.md#4c-your-share-player-about-3-minutes).
 4. **The extension:** `chrome://extensions` → Developer mode → **Load unpacked** → the `extension` folder (the setup page copies the path for you).
 
 **4. Record your first bug**

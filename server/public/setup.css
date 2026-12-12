@@ -98,3 +98,4 @@ body { background: var(--bg); }
   .todo li { grid-template-columns: 26px minmax(0, 1fr); }
   .todo li > .btn { grid-column: 2; justify-self: start; }
 }
+.field label .opt { color: var(--faint); font-weight: 400; }

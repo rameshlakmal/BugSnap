@@ -1003,20 +1003,28 @@ async function copyImage() {
   btn.classList.remove('copied', 'failed');
   void btn.offsetWidth; // restart the animation on repeated copies
   try {
-    const blob = await exportBlob();
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    // The write starts now, with the image still being made: browsers that only allow copying
+    // right after a click (Brave, Safari) would refuse a write that waits for a large image.
+    window.focus();
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': exportBlob() })]);
     btn.classList.add('copied');
     label.textContent = 'Copied';
     toast('Image copied. Paste it anywhere.');
-  } catch {
+  } catch (err) {
+    console.warn('[BugSnap] copy image failed:', err);
     btn.classList.add('failed');
     label.textContent = "Couldn't copy";
-    toast("Couldn't copy the image. Try Download instead.", false);
+    const why = /focus/i.test(err?.message || '')
+      ? 'Click the image first, then copy again.'
+      : /permission|policy|denied|allowed/i.test(err?.message || '')
+        ? 'This website blocks copying from the dialog. Use Download, or open the editor in its own tab.'
+        : 'Try Download instead.';
+    toast(`Couldn't copy the image. ${why}`, false);
   }
   clearTimeout(copyTimer);
   copyTimer = setTimeout(() => {
     btn.classList.remove('copied', 'failed');
-    label.textContent = 'Copy image';
+    label.textContent = 'Copy';
   }, 1800);
 }
 $('copyImage').addEventListener('click', copyImage);

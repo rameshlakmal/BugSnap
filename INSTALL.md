@@ -1,8 +1,8 @@
 # Install BugSnap on your computer
 
-A step-by-step guide for Windows, macOS or Linux. About **15 minutes** with share links, **5 minutes** without.
+A step-by-step guide for Windows, macOS or Linux. About **10 minutes** with share links on cloud storage, **20 minutes** with Google Drive, **5 minutes** without share links.
 
-You end up with your own copy of BugSnap: your own Google app, your own Drive, your own share player. Nothing is shared with anyone else, including the people who make BugSnap.
+You end up with your own copy of BugSnap: your own storage (a bucket or your Google Drive) and your own share player. Nothing is shared with anyone else, including the people who make BugSnap.
 
 ---
 
@@ -58,8 +58,25 @@ The page at **http://localhost:4800/setup** walks you through the rest, with a l
 
 ### 3a. Where should recordings go?
 
-- **Google Drive**: you get share links anyone can open. Continue with 3b and 3c.
+- **Cloud storage (S3)**, the easiest: share links anyone can open, from a bucket you own on Backblaze B2 (10 GB free), Cloudflare R2 or any S3 storage. Continue with 3s, then skip to Step 4.
+- **Google Drive**: share links anyone can open, using your Drive space. Needs your own Google Cloud app and a player site. Continue with 3b and 3c.
 - **Only this computer**: no setup. Recordings stay on your laptop and links only work on it. Skip to Step 4.
+
+### 3s. Your storage (about 5 minutes)
+
+BugSnap uploads recordings to a public bucket you own and puts the share player in the same bucket, so there is no website to host. File names are random, so links can't be guessed, and nobody can list or change the files without your key. The key stays on your computer.
+
+**Backblaze B2:**
+
+1. **Sign up** for B2 Cloud Storage and **verify your email** (Backblaze needs it before a bucket can be public).
+2. **Create a bucket**: Buckets → **Create a Bucket**, a unique name such as `bugsnap-yourname`, Files in Bucket are **Public**. If Backblaze asks for a small card payment first, it goes to your account balance.
+3. Copy the bucket's name and its **Endpoint** (like `s3.us-west-004.backblazeb2.com`).
+4. **Make a key**: Application Keys → **Add a New Application Key**, access to your bucket only, **Read and Write**. Copy the **keyID** and **applicationKey** (shown only once).
+5. Paste the four values on the setup page and click **Save and test**. When it says **Ready**, you're done.
+
+Recommended: in Backblaze, **Caps & Alerts**, set the daily download cap to $0, so downloads beyond the free amount (3 times what you store) stop instead of costing money.
+
+**Cloudflare R2:** create a bucket, turn on public access (your own domain, or the r2.dev address), make an API token with Object Read & Write, then paste the S3 endpoint, bucket, keys and the public address. **Other S3 storage:** a public-read bucket and a key that can read, write and delete.
 
 ### 3b. Your Google app (about 5 minutes)
 
@@ -163,11 +180,18 @@ BugSnap checks for a new version every hour. When there is one, the extension's 
 
 Your recordings and settings (`server/data`, `server/.env`) are never touched. This works however you got BugSnap: the release ZIP, a template copy or `git clone`. Pages that were already open need a refresh before the capture tools work on them again.
 
-**Coming from a version without "Update now"** (before 1.10.0), update by hand once:
+**No "Update now" button, or it never finds an update?** Update by hand once; after that the button works. It depends on how you got BugSnap:
 
-1. Get the new files (download the [latest release](../../releases/latest) again, or `git pull`) and copy them over your BugSnap folder. **Keep your `server/data` folder and `server/.env` file.**
-2. Run setup again: **`setup.cmd`** on Windows, `./setup.sh` on macOS and Linux. It restarts BugSnap with the new version.
-3. On your extensions page, click the **reload** icon on the BugSnap card.
+- **From a ZIP, or a copied folder:** download **`bugsnap-<version>.zip`** from the [latest release](../../releases/latest), extract it, and copy everything in it over your BugSnap folder (replace files when asked). Your `server/data` folder and `server/.env` are not in the ZIP, so they are kept.
+- **With `git clone`:** in the BugSnap folder, run `git pull`.
+- **From a template copy on GitHub:** in your copy on GitHub, click **Sync fork** (or download the release ZIP as above), then get the files onto your computer as you did the first time.
+
+Then, in every case:
+
+1. Run setup again: **`setup.cmd`** on Windows, `./setup.sh` on macOS and Linux. It restarts BugSnap with the new version.
+2. On your extensions page (`chrome://extensions`), click the **reload** icon on the BugSnap card.
+
+**Share player in an S3 bucket:** nothing to do: BugSnap uploads the new player to your bucket after an update.
 
 **Share player on Vercel or GitHub Pages:** it is built from your GitHub copy, not from this folder. Player changes are rare and the release notes say when there is one; then update your GitHub copy (**Sync fork**, or copy the `server/public` files into it) and it rebuilds by itself.
 

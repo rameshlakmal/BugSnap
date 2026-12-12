@@ -1,11 +1,12 @@
-// Setup page: walks a new person through storage, their own Google app, their own share player
-// (Vercel, GitHub Pages or any static host) and the extension. Saves to /api/setup as it goes.
+// Setup page: walks a new person through storage (an S3 bucket, or their own Google app plus a
+// share player on Vercel, GitHub Pages or any static host) and the extension. Saves to /api/setup
+// as it goes.
 const $ = (id) => document.getElementById(id);
 const I = globalThis.ScreenRecIcons || {};
 const paint = (scope = document) => scope.querySelectorAll('[data-icon]').forEach((el) => (el.innerHTML = I[el.dataset.icon] || ''));
 paint();
 
-const ORDER = ['storage', 'google', 'player', 'extension', 'done'];
+const ORDER = ['storage', 's3', 'google', 'player', 'extension', 'done'];
 let state = null;
 let current = 'storage';
 let viewerTouched = false;
@@ -17,10 +18,12 @@ async function api(method, path, body) {
   return data;
 }
 
-const usesDrive = () => state.storage !== 'local';
-const visibleSteps = () => ORDER.filter((s) => usesDrive() || !['google', 'player'].includes(s));
+const usesDrive = () => state.storage === 'drive';
+const usesS3 = () => state.storage === 's3';
+const visibleSteps = () => ORDER.filter((s) => (usesDrive() || !['google', 'player'].includes(s)) && (usesS3() || s !== 's3'));
 const stepDone = {
   storage: () => Boolean(state.storage),
+  s3: () => Boolean(state.s3?.configured && state.s3Checked),
   google: () => state.drive.connected,
   player: () => Boolean(state.viewerUrl && state.driveApiKey),
   extension: () => state.finished,
@@ -43,7 +46,7 @@ function show(step) {
   renderStep();
   $('nav').hidden = step === 'done';
   $('back').style.visibility = step === 'storage' ? 'hidden' : '';
-  const optional = step === 'google' || step === 'player';
+  const optional = step === 'google' || step === 'player' || step === 's3';
   $('skip').hidden = !optional || stepDone[step]();
   $('next').querySelector('span').textContent = step === 'extension' ? "I've added it" : 'Continue';
   $('next').disabled = step === 'storage' && !state.storage;
@@ -118,8 +121,44 @@ function cleanViewerUrl(v) {
   return v.replace(/\/+$/, '');
 }
 
+// S3 providers: what the public address field needs to say.
+const PROVIDERS = {
+  b2: { endpoint: 's3.us-west-004.backblazeb2.com', publicPlaceholder: 'Worked out for you', publicOpt: '(optional)', publicHelp: 'Leave empty: BugSnap works it out from the endpoint and bucket.' },
+  r2: { endpoint: 'https://<account>.r2.cloudflarestorage.com', publicPlaceholder: 'https://pub-….r2.dev or https://files.yourdomain.com', publicOpt: '(needed)', publicHelp: 'Your domain on the bucket, or its r2.dev address.' },
+  other: { endpoint: 'https://s3.example.com', publicPlaceholder: 'https://files.example.com', publicOpt: '(optional)', publicHelp: 'Only if files are read from another address than the endpoint.' },
+};
+let provider = null;
+
+function guessProvider(endpoint) {
+  if (/backblazeb2\.com/i.test(endpoint)) return 'b2';
+  if (/r2\.cloudflarestorage\.com/i.test(endpoint)) return 'r2';
+  return endpoint ? 'other' : null;
+}
+
+function paintProvider() {
+  document.querySelectorAll('[data-provider]').forEach((b) => {
+    const on = b.dataset.provider === provider;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+  document.querySelectorAll('[data-provider-steps]').forEach((ol) => (ol.hidden = ol.dataset.providerSteps !== provider));
+  $('s3Form').hidden = $('s3Check').hidden = !provider;
+  if (!provider) return;
+  const p = PROVIDERS[provider];
+  $('s3Endpoint').placeholder = p.endpoint;
+  $('s3PublicOpt').textContent = p.publicOpt;
+  $('s3PublicHelp').textContent = p.publicHelp;
+  $('s3PublicUrl').placeholder = p.publicPlaceholder;
+}
+
 function renderStep() {
-  if (current === 'storage') {
+  if (current === 's3') {
+    for (const k of ['s3Endpoint', 's3Bucket', 's3KeyId', 's3PublicUrl']) $(k).value = $(k).value || state[k] || '';
+    $('s3SecretKey').placeholder = state.s3SecretKeyHint ? `Saved (${state.s3SecretKeyHint}). Paste to replace.` : 'applicationKey / Secret Access Key';
+    provider = provider || guessProvider(state.s3Endpoint) || 'b2';
+    paintProvider();
+    if (!$('s3Status').textContent) setStatus($('s3Status'), state.s3?.configured ? '' : '', state.s3?.configured ? 'Saved. Test it any time.' : 'Not tested yet');
+  } else if (current === 'storage') {
     document.querySelectorAll('[data-storage]').forEach((b) => {
       const on = b.dataset.storage === state.storage;
       b.classList.toggle('on', on);
@@ -143,7 +182,10 @@ function renderStep() {
   } else if (current === 'extension') {
     $('extFolder').textContent = state.extensionFolder;
   } else if (current === 'done') {
-    const rows = [
+    const rows = usesS3() ? [
+      [Boolean(state.s3?.configured), state.s3?.configured ? `Storage: ${state.s3.bucket}` : 'Storage: not set up'],
+      [Boolean(state.s3?.viewerUrl), state.s3?.viewerUrl ? `Links open at: ${state.s3.viewerUrl}/…` : null],
+    ].filter(([, t]) => t) : [
       [usesDrive() && state.drive.connected, usesDrive() ? (state.drive.connected ? `Google Drive: ${state.drive.email || 'connected'}` : 'Google Drive: not connected') : 'Recordings stay on this computer'],
       [usesDrive() && Boolean(state.viewerUrl), usesDrive() ? (state.viewerUrl ? `Player: ${state.viewerUrl}` : 'Player: not set') : null],
     ].filter(([, t]) => t);
@@ -155,7 +197,9 @@ function renderStep() {
         return d;
       }),
     );
-    $('doneText').textContent = usesDrive() && !state.drive.connected
+    $('doneText').textContent = usesS3() && !state.s3?.configured
+      ? 'BugSnap works now; links open only on this computer until the storage is set up. Come back to this page any time.'
+      : usesDrive() && !state.drive.connected
       ? 'BugSnap works now; links open only on this computer until Drive is connected. Come back to this page any time.'
       : 'Click the BugSnap icon on any website and record your first bug. Alt+Shift+S opens the capture bar.';
   }
@@ -170,7 +214,7 @@ async function save(patch) {
 document.querySelectorAll('[data-storage]').forEach((b) =>
   b.addEventListener('click', async () => {
     await save({ storage: b.dataset.storage });
-    show(b.dataset.storage === 'local' ? 'extension' : 'google');
+    show({ local: 'extension', s3: 's3', drive: 'google' }[b.dataset.storage]);
   }),
 );
 
@@ -188,6 +232,42 @@ $('connectGoogle').addEventListener('click', async () => {
   }
 });
 
+
+document.querySelectorAll('[data-provider]').forEach((b) =>
+  b.addEventListener('click', () => {
+    provider = b.dataset.provider;
+    paintProvider();
+  }),
+);
+
+const s3Values = () => ({
+  s3Endpoint: $('s3Endpoint').value.trim(),
+  s3Bucket: $('s3Bucket').value.trim(),
+  s3KeyId: $('s3KeyId').value.trim(),
+  s3SecretKey: $('s3SecretKey').value.trim(),
+  s3PublicUrl: $('s3PublicUrl').value.trim(),
+});
+
+$('saveS3').addEventListener('click', async () => {
+  const v = s3Values();
+  if (!v.s3Endpoint || !v.s3Bucket || !v.s3KeyId || (!v.s3SecretKey && !state.s3SecretKeyHint)) return setStatus($('s3Status'), 'bad', 'Fill in the endpoint, bucket name, key ID and secret key.');
+  if (provider === 'r2' && !v.s3PublicUrl) return setStatus($('s3Status'), 'bad', 'Cloudflare R2 needs the public address (your domain or the r2.dev address).');
+  setStatus($('s3Status'), 'busy', 'Testing: upload, public link, delete, then putting the player in your bucket…');
+  try {
+    await save({ storage: 's3', ...v });
+    $('s3SecretKey').value = '';
+    for (const k of ['s3Endpoint', 's3PublicUrl']) $(k).value = state[k] || '';
+    const r = await api('POST', '/api/setup/check-s3');
+    state.s3Checked = r.ok;
+    if (r.ok) state = { ...state, ...(await api('GET', '/api/setup')), s3Checked: true };
+    setStatus($('s3Status'), r.ok ? 'ok' : 'bad', r.message);
+    $('s3SecretKey').placeholder = state.s3SecretKeyHint ? `Saved (${state.s3SecretKeyHint}). Paste to replace.` : $('s3SecretKey').placeholder;
+    renderRail();
+    $('skip').hidden = stepDone.s3();
+  } catch (err) {
+    setStatus($('s3Status'), 'bad', err.message);
+  }
+});
 
 document.querySelectorAll('[data-host]').forEach((b) =>
   b.addEventListener('click', () => {
@@ -247,6 +327,12 @@ async function next(skipping) {
     // Continue saves what was typed, even before the player is published.
     await save({ driveApiKey: $('apiKey').value.trim(), viewerUrl: cleanViewerUrl($('viewerUrl').value), githubRepo: $('repo').value.trim(), playerHost: host }).catch(() => {});
   }
+  if (current === 's3' && !skipping && !stepDone.s3()) {
+    // Continue keeps what was typed, even untested.
+    const v = s3Values();
+    if (!v.s3SecretKey) delete v.s3SecretKey;
+    await save(v).catch(() => {});
+  }
   if (current === 'extension') await save({ finished: true });
   show(steps[Math.min(steps.length - 1, steps.indexOf(current) + 1)]);
 }
@@ -255,6 +341,7 @@ async function next(skipping) {
 
 (async () => {
   state = await api('GET', '/api/setup');
+  state.s3Checked = Boolean(state.s3?.configured);
   const q = new URLSearchParams(location.search);
   const wanted = location.hash.slice(1);
   let start = ORDER.includes(wanted) ? wanted : null;

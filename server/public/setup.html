@@ -15,9 +15,10 @@
     <div class="shell">
       <aside class="rail">
         <div class="brand"><img src="/logo.svg?v=4" alt="" /><strong>BugSnap</strong></div>
-        <p class="rail-sub">Set up takes about 10 minutes, once. Everything is saved as you go.</p>
+        <p class="rail-sub">Set up takes 5 to 10 minutes, once. Everything is saved as you go.</p>
         <ol class="steps" id="steps">
           <li data-step="storage"><span class="num">1</span><span class="label">Where recordings go</span></li>
+          <li data-step="s3"><span class="num">2</span><span class="label">Your storage</span></li>
           <li data-step="google" data-drive><span class="num">2</span><span class="label">Your Google app</span></li>
           <li data-step="player" data-drive><span class="num">3</span><span class="label">Your share player</span></li>
           <li data-step="extension"><span class="num">4</span><span class="label">Browser extension</span></li>
@@ -31,18 +32,77 @@
         <section class="view" data-view="storage" hidden>
           <h1>Where should recordings go?</h1>
           <p class="lead">You can change this later.</p>
-          <div class="choices" role="radiogroup" aria-label="Storage">
+          <div class="choices three" role="radiogroup" aria-label="Storage">
+            <button type="button" class="choice" data-storage="s3" role="radio">
+              <span class="ch-icon" data-icon="cloud-arrow-up"></span>
+              <strong>Cloud storage (S3)</strong>
+              <span>Share links anyone can open. About 5 minutes: a free Backblaze B2 account (10 GB), Cloudflare R2 or any S3 storage.</span>
+              <span class="tag">Easiest</span>
+            </button>
             <button type="button" class="choice" data-storage="drive" role="radio">
               <span class="ch-icon" data-icon="google-drive-logo"></span>
               <strong>Your Google Drive</strong>
-              <span>Share links anyone can open. Uses your own Google account and app.</span>
-              <span class="tag">Recommended</span>
+              <span>Share links anyone can open. Uses your Drive space, but needs your own Google Cloud app and a player site (about 15 minutes).</span>
             </button>
             <button type="button" class="choice" data-storage="local" role="radio">
               <span class="ch-icon" data-icon="hard-drives"></span>
               <strong>Only this computer</strong>
               <span>Nothing to set up. Links open only on this computer.</span>
             </button>
+          </div>
+        </section>
+
+        <!-- 2. S3 storage -->
+        <section class="view" data-view="s3" hidden>
+          <h1>Your storage</h1>
+          <p class="lead">BugSnap uploads recordings to a public bucket that <em>you</em> own, and puts the share player there too, so there is no website to host. File names are random, so nobody can guess a link.</p>
+          <div class="choices three" role="radiogroup" aria-label="Storage provider">
+            <button type="button" class="choice sm" data-provider="b2" role="radio">
+              <span class="ch-icon" data-icon="hard-drives"></span>
+              <strong>Backblaze B2</strong>
+              <span>10 GB free, no card needed to start. Then about $7 per TB a month.</span>
+            </button>
+            <button type="button" class="choice sm" data-provider="r2" role="radio">
+              <span class="ch-icon" data-icon="cloud-check"></span>
+              <strong>Cloudflare R2</strong>
+              <span>10 GB free, downloads always free. Needs a card on the account.</span>
+            </button>
+            <button type="button" class="choice sm" data-provider="other" role="radio">
+              <span class="ch-icon" data-icon="globe-simple"></span>
+              <strong>Other S3 storage</strong>
+              <span>Wasabi, AWS S3, MinIO or anything that speaks S3.</span>
+            </button>
+          </div>
+
+          <ol class="todo provider" data-provider-steps="b2" hidden>
+            <li><div><strong>Sign up</strong> for B2 Cloud Storage, then <b>verify your email</b> (Backblaze needs it before a bucket can be public).</div><a class="btn sm" target="_blank" rel="noopener" href="https://www.backblaze.com/sign-up/cloud-storage"><span>Open</span><span class="icon" data-icon="arrow-square-out"></span></a></li>
+            <li><div><strong>Create a bucket:</strong> Buckets, <b>Create a Bucket</b>. Pick a name nobody has used, e.g. <code>bugsnap-yourname</code>. Files in Bucket are: <b>Public</b>. Create. If Backblaze asks for a small card payment before allowing a public bucket, it goes to your account balance.</div><a class="btn sm" target="_blank" rel="noopener" href="https://secure.backblaze.com/b2_buckets.htm"><span>Open</span><span class="icon" data-icon="arrow-square-out"></span></a></li>
+            <li><div><strong>Copy two things from the bucket:</strong> its name, and its <b>Endpoint</b> (looks like <code>s3.us-west-004.backblazeb2.com</code>). Paste them below.</div></li>
+            <li><div><strong>Make a key:</strong> Application Keys, <b>Add a New Application Key</b>. Name <code>bugsnap</code>, allow access to <b>your bucket only</b>, type <b>Read and Write</b>, Create. Copy the <b>keyID</b> and <b>applicationKey</b> below (the second one is shown only once).</div><a class="btn sm" target="_blank" rel="noopener" href="https://secure.backblaze.com/app_keys.htm"><span>Open</span><span class="icon" data-icon="arrow-square-out"></span></a></li>
+          </ol>
+
+          <ol class="todo provider" data-provider-steps="r2" hidden>
+            <li><div><strong>Create a bucket:</strong> in the Cloudflare dashboard, R2 Object Storage, <b>Create bucket</b>. Copy its name below.</div><a class="btn sm" target="_blank" rel="noopener" href="https://dash.cloudflare.com/?to=/:account/r2/overview"><span>Open</span><span class="icon" data-icon="arrow-square-out"></span></a></li>
+            <li><div><strong>Make it public:</strong> the bucket's Settings, Public access. Either connect a domain you have on Cloudflare (best), or allow the <b>r2.dev</b> address (fine to start; Cloudflare slows it down when it gets busy). Copy that address into <b>Public address</b> below.</div></li>
+            <li><div><strong>Make a key:</strong> R2, <b>Manage API tokens</b>, Create API token, permission <b>Object Read &amp; Write</b>, only your bucket. Copy the <b>Access Key ID</b>, <b>Secret Access Key</b> and the <b>S3 endpoint</b> (<code>https://&lt;account&gt;.r2.cloudflarestorage.com</code>) below.</div></li>
+          </ol>
+
+          <ol class="todo provider" data-provider-steps="other" hidden>
+            <li><div><strong>Create a bucket</strong> that anyone can read (public read, private write).</div></li>
+            <li><div><strong>Make an access key</strong> that can read, write and delete in that bucket.</div></li>
+            <li><div><strong>Paste the S3 endpoint, bucket and key below.</strong> Add the public address if files are read from somewhere other than the endpoint (a CDN or website address).</div></li>
+          </ol>
+
+          <div class="form-grid" id="s3Form" hidden>
+            <div class="field"><label for="s3Endpoint">Endpoint</label><input id="s3Endpoint" type="text" autocomplete="off" spellcheck="false" placeholder="s3.us-west-004.backblazeb2.com" /></div>
+            <div class="field"><label for="s3Bucket">Bucket name</label><input id="s3Bucket" type="text" autocomplete="off" spellcheck="false" placeholder="bugsnap-yourname" /></div>
+            <div class="field"><label for="s3KeyId">Key ID</label><input id="s3KeyId" type="text" autocomplete="off" spellcheck="false" placeholder="keyID / Access Key ID" /></div>
+            <div class="field"><label for="s3SecretKey">Secret key</label><input id="s3SecretKey" type="password" autocomplete="off" spellcheck="false" placeholder="applicationKey / Secret Access Key" /></div>
+            <div class="field wide" id="s3PublicField"><label for="s3PublicUrl">Public address <span class="opt" id="s3PublicOpt">(optional)</span></label><input id="s3PublicUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://pub-….r2.dev" /><span class="help" id="s3PublicHelp">Leave empty for Backblaze: BugSnap works it out.</span></div>
+          </div>
+          <div class="status-row" id="s3Check" hidden>
+            <div class="status" id="s3Status"></div>
+            <button type="button" class="btn primary" id="saveS3"><span class="icon" data-icon="cloud-check"></span><span>Save and test</span></button>
           </div>
         </section>
 

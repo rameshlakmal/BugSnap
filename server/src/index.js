@@ -10,6 +10,7 @@ import { newId, ID_PATTERN } from './ids.js';
 import { LocalStorage, countEvents } from './storage/local.js';
 import { processVideo, makeImagePoster, trimVideo, extractFrame } from './media.js';
 import { Drive } from './drive.js';
+import { S3Store } from './s3.js';
 import { ReportWriter, reportContext } from './ai.js';
 import { GitHub, splitReport } from './github.js';
 import { Auth } from './auth.js';
@@ -20,8 +21,32 @@ import { cleanNotes, trimNotes } from './notes.js';
 
 const storage = new LocalStorage(config.dataDir, { maxRecordingBytes: config.maxRecordingBytes });
 await storage.init();
-const drive = new Drive({ ...config.google, dataDir: config.dataDir, port: config.port, viewerUrl: config.viewerUrl });
-await drive.load();
+const googleDrive = new Drive({ ...config.google, dataDir: config.dataDir, port: config.port, viewerUrl: config.viewerUrl });
+await googleDrive.load();
+// S3-compatible storage (Backblaze B2, Cloudflare R2…): the easy alternative to Google Drive.
+const s3 = new S3Store({ dataDir: config.dataDir });
+await s3.load();
+/** Where new share links go, as chosen on the setup page. */
+const activeStore = () => (setup.saved.storage === 's3' ? s3 : googleDrive);
+/** Where a recording's link already lives: it stays there when the choice changes later. */
+const storeOf = (r) => (r?.drive?.backend === 's3' ? s3 : r?.drive?.manifestId ? googleDrive : activeStore());
+// "drive" below means the active store (both have the same methods). Only the share-bodies
+// setting is written through it; Google-only values are set on googleDrive itself.
+const drive = new Proxy(
+  {},
+  {
+    get(_, key) {
+      const store = activeStore();
+      const value = store[key];
+      return typeof value === 'function' ? value.bind(store) : value;
+    },
+    set(_, key, value) {
+      googleDrive[key] = value;
+      if (key === 'shareBodies') s3.shareBodies = value;
+      return true;
+    },
+  },
+);
 // The setup page (/setup) holds each person's own Google app, API key and player address.
 const setup = new SetupStore({
   dataDir: config.dataDir,
@@ -30,11 +55,13 @@ const setup = new SetupStore({
 await setup.load();
 function applySetup() {
   const local = setup.saved.storage === 'local';
-  drive.clientId = local ? '' : setup.get('googleClientId');
-  drive.clientSecret = local ? '' : setup.get('googleClientSecret');
+  googleDrive.clientId = local ? '' : setup.get('googleClientId');
+  googleDrive.clientSecret = local ? '' : setup.get('googleClientSecret');
   const viewer = setup.get('viewerUrl').replace(/\/+$/, '');
-  if (viewer !== drive.viewerUrl || !drive.shortLinksChecked) checkShortLinks(viewer);
-  drive.viewerUrl = viewer;
+  if (viewer !== googleDrive.viewerUrl || !googleDrive.shortLinksChecked) checkShortLinks(viewer);
+  googleDrive.viewerUrl = viewer;
+  s3.configure(setup.s3Settings());
+  if (setup.saved.storage === 's3' && s3.configured) s3.syncPlayer().catch((err) => console.error('S3: could not upload the share player:', err.message));
   // Request and response bodies in share links: on unless switched off in Settings.
   // Request and response bodies stay out of share links unless you turn them on in Settings.
   drive.shareBodies = setup.saved.shareBodies === true;
@@ -42,14 +69,14 @@ function applySetup() {
 // Short share links (<player>/<id>) only once the player is known to open them; until then the
 // long form, which every player build opens. Checked again every 15 minutes while it says no.
 function checkShortLinks(viewer) {
-  drive.shortLinks = false;
-  drive.shortLinksChecked = true;
+  googleDrive.shortLinks = false;
+  googleDrive.shortLinksChecked = true;
   clearTimeout(checkShortLinks.timer);
   if (!viewer) return;
   playerTakesShortLinks(viewer).then((ok) => {
-    if (drive.viewerUrl !== viewer) return;
-    drive.shortLinks = ok;
-    if (!ok) checkShortLinks.timer = setTimeout(() => drive.viewerUrl === viewer && checkShortLinks(viewer), 15 * 60 * 1000).unref();
+    if (googleDrive.viewerUrl !== viewer) return;
+    googleDrive.shortLinks = ok;
+    if (!ok) checkShortLinks.timer = setTimeout(() => googleDrive.viewerUrl === viewer && checkShortLinks(viewer), 15 * 60 * 1000).unref();
   });
 }
 applySetup();
@@ -495,8 +522,9 @@ app.delete('/api/recordings/:id', uploaderOrLocal, async (req, res, next) => {
     const record = await storage.get(req.params.id).catch(() => null);
     await reservations.get(req.params.id)?.catch(() => {});
     const d = (await storage.get(req.params.id).catch(() => null))?.drive || record?.drive;
-    if (d && drive.connected && (d.manifestId || d.videoId)) {
-      await drive.deleteFiles([d.manifestId, d.videoId]).catch((err) => console.error(`[drive ${req.params.id}] delete:`, err.message));
+    const store = storeOf({ drive: d });
+    if (d && store.connected && (d.manifestId || d.videoId)) {
+      await store.deleteFiles([d.manifestId, d.videoId]).catch((err) => console.error(`[drive ${req.params.id}] delete:`, err.message));
     }
     await storage.remove(req.params.id);
     res.sendStatus(204);
@@ -607,6 +635,7 @@ function scheduleDriveRefresh(id, delayMs) {
 
 /** Direct image address of a screenshot on Drive (public file), for showing it inside GitHub issues. */
 function shotImageUrl(record) {
+  if (record?.drive?.backend === 's3') return record.type === 'screenshot' ? record.drive.imageUrl || null : null;
   const fileId = record?.type === 'screenshot' ? record.drive?.videoId : null;
   return fileId && /^[\w-]+$/.test(fileId) ? `https://lh3.googleusercontent.com/d/${fileId}=w4000` : null;
 }
@@ -614,7 +643,7 @@ function shotImageUrl(record) {
 /** Images to show inside a GitHub issue: the screenshot itself, or a recording's captured frames. */
 async function issueImages(record, { wait = false } = {}) {
   if (record?.type === 'screenshot') {
-    const r = wait && shotImageUrl(record) ? await waitForDrive(record.id) : record;
+    const r = wait && imageComing(record) ? await waitForDrive(record.id) : record;
     const url = shotImageUrl(r);
     return url ? [{ alt: 'Screenshot', url, fileId: r.drive.videoId }] : [];
   }
@@ -622,17 +651,23 @@ async function issueImages(record, { wait = false } = {}) {
   const until = Date.now() + 20000;
   for (const f of record?.frames?.length ? await frameShotsOf(record) : []) {
     let shot = await storage.get(f.id).catch(() => null);
-    if (wait && shot && shotImageUrl(shot)) shot = await waitForDrive(shot.id, Math.max(0, until - Date.now()));
+    if (wait && shot && imageComing(shot)) shot = await waitForDrive(shot.id, Math.max(0, until - Date.now()));
     const url = shotImageUrl(shot);
     if (url) out.push({ alt: `Frame at ${clock(f.at)}`, url, fileId: shot.drive.videoId });
   }
   return out;
 }
 
+/** Has (or will soon have) a public image address: worth waiting for its upload. */
+function imageComing(record) {
+  if (record?.drive?.backend === 's3') return record.type === 'screenshot' && record.drive.status !== 'error';
+  return Boolean(shotImageUrl(record));
+}
+
 /** Put those images into an issue body (under Attachments), each once. */
 function withImages(body, images) {
   let text = String(body || '');
-  const lines = images.filter((i) => !text.includes(`${i.fileId}=`)).map((i) => `![${i.alt}](${i.url})`);
+  const lines = images.filter((i) => !text.includes(`${i.fileId}=`) && !text.includes(i.url)).map((i) => `![${i.alt}](${i.url})`);
   if (!lines.length) return text;
   const block = lines.join('\n');
   const m = /^##\s*Attachments[^\n]*\n/im.exec(text);
@@ -660,7 +695,7 @@ function queueManifestRefresh(id) {
   driveQueue = driveQueue.then(async () => {
     try {
       const record = await storage.get(id);
-      await drive.refreshManifest({ record, events: await storage.getEvents(id), posterPath: storage.posterPath(id) });
+      await storeOf(record).refreshManifest({ record, events: await storage.getEvents(id), posterPath: storage.posterPath(id) });
     } catch (err) {
       console.error(`[drive ${id}] refresh:`, err.message);
     }
@@ -673,14 +708,23 @@ async function uploadToDrive(id) {
     const record = await storage.get(id);
     const videoPath = record.type === 'screenshot' ? storage.imagePath(id) : storage.videoPath(id);
     if (!videoPath) throw new Error(record.type === 'screenshot' ? 'No image to upload' : 'No video file to upload');
+    // A recording stays where its link is. If that store was turned off since, it moves to the
+    // active one and gets a new link there.
+    let store = storeOf(record);
+    let reserved = { ...record.drive, needsVideo: (record.videoRev || 0) !== (record.drive?.videoRev || 0) };
+    if (!store.connected && store !== activeStore()) {
+      store = activeStore();
+      reserved = { needsVideo: true };
+      await storage.updateWith(id, (r) => (r.drive = {}));
+    }
     await patchDrive(id, { status: 'uploading', startedAt: new Date().toISOString(), error: undefined });
-    const result = await drive.publish({
+    const result = await store.publish({
       record,
       events: await storage.getEvents(id),
       videoPath,
       posterPath: storage.posterPath(id),
       // After a trim (videoRev goes up) the video on Drive is replaced, not kept.
-      reserved: { ...record.drive, needsVideo: (record.videoRev || 0) !== (record.drive?.videoRev || 0) },
+      reserved,
     });
     const after = await patchDrive(id, { ...result, status: 'done', error: undefined, videoRev: record.videoRev || undefined });
     console.log(`[drive ${id}] shared: ${result.shareUrl}`);
@@ -711,7 +755,7 @@ const linkOf = (record) => record.drive?.shareUrl || viewerUrl(record.id);
 
 app.get('/auth/google', adminOnly, (req, res, next) => {
   try {
-    res.redirect(drive.authUrl());
+    res.redirect(googleDrive.authUrl());
   } catch (err) {
     next(err);
   }
@@ -719,7 +763,7 @@ app.get('/auth/google', adminOnly, (req, res, next) => {
 
 app.get('/auth/google/callback', adminOnly, async (req, res) => {
   try {
-    await drive.handleCallback({ code: req.query.code, state: req.query.state, error: req.query.error });
+    await googleDrive.handleCallback({ code: req.query.code, state: req.query.state, error: req.query.error });
     res.redirect(`${config.publicBaseUrl}/${setup.saved.finished ? 'settings' : 'setup'}?connected=1`);
   } catch (err) {
     res.redirect(`${config.publicBaseUrl}/${setup.saved.finished ? 'settings' : 'setup'}?error=${encodeURIComponent(err.message)}`);
@@ -729,7 +773,7 @@ app.get('/auth/google/callback', adminOnly, async (req, res) => {
 // ---------------------------------------------------------------- setup page
 
 app.get('/api/setup', adminOnly, async (req, res) => {
-  res.json({ ...setup.status(), drive: drive.status(), guess: await guessPlayerUrl(), port: config.port });
+  res.json({ ...setup.status(), drive: googleDrive.status(), s3: s3.status(), guess: await guessPlayerUrl(), port: config.port });
 });
 
 app.put('/api/setup', adminOnly, express.json({ limit: '16kb' }), async (req, res, next) => {
@@ -738,12 +782,13 @@ app.put('/api/setup', adminOnly, express.json({ limit: '16kb' }), async (req, re
     const patch = { ...req.body };
     // An empty secret field means "keep the saved one".
     if (patch.googleClientSecret === '') delete patch.googleClientSecret;
+    if (patch.s3SecretKey === '') delete patch.s3SecretKey;
     await setup.update(patch);
     // A different Google app can't use the old sign-in: start over.
     const changedApp = setup.get('googleClientId') !== before.id || (setup.saved.storage === 'local' && before.storage !== 'local');
-    if (changedApp && drive.connected) await drive.disconnect();
+    if (changedApp && googleDrive.connected) await googleDrive.disconnect();
     applySetup();
-    res.json({ ...setup.status(), drive: drive.status() });
+    res.json({ ...setup.status(), drive: googleDrive.status(), s3: s3.status() });
   } catch (err) {
     next(err);
   }
@@ -751,6 +796,15 @@ app.put('/api/setup', adminOnly, express.json({ limit: '16kb' }), async (req, re
 
 app.post('/api/setup/check-player', adminOnly, async (req, res) => {
   res.json(await checkPlayer(setup.get('viewerUrl'), setup.get('driveApiKey'), setup.get('playerHost')));
+});
+
+// Try the S3 storage: upload, public read, delete, then put the share player in the bucket.
+app.post('/api/setup/check-s3', adminOnly, async (req, res, next) => {
+  try {
+    res.json(await s3.test());
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.get('/setup', adminOnly, (req, res) => res.sendFile(path.join(config.publicDir, 'setup.html')));
@@ -803,7 +857,8 @@ app.post('/api/drive/prefs', adminOnly, express.json({ limit: '4kb' }), async (r
 app.post('/api/recordings/:id/sharing', localOnly, express.json({ limit: '4kb' }), async (req, res, next) => {
   try {
     const record = await storage.get(req.params.id);
-    if (!drive.connected) return res.status(409).json({ error: 'Google Drive is not connected.' });
+    const store = storeOf(record);
+    if (!store.connected) return res.status(409).json({ error: store === s3 ? 'S3 storage is not set up.' : 'Google Drive is not connected.' });
     const shared = req.body?.shared !== false;
     const family = [record];
     for (const fid of record.frames || []) {
@@ -811,9 +866,16 @@ app.post('/api/recordings/:id/sharing', localOnly, express.json({ limit: '4kb' }
       if (f) family.push(f);
     }
     const files = family.flatMap((r) => [r.drive?.manifestId, r.drive?.videoId]).filter(Boolean);
-    if (!files.length) return res.status(409).json({ error: 'This is not on Google Drive yet.' });
-    if (shared) await drive.reshare(files);
-    else await drive.unshare(files);
+    if (!files.length) return res.status(409).json({ error: 'This is not uploaded yet.' });
+    if (store === s3) {
+      // S3 files are public or gone: stopping deletes them, sharing again uploads them again.
+      if (!shared) await s3.unshare(files);
+      for (const r of family) if (r.drive) await patchDrive(r.id, { unshared: !shared });
+      if (shared) for (const r of family) if (r.drive && r.status === 'ready') queueDriveUpload(r.id);
+      return res.json({ shared, shareUrl: shareUrlOf(await storage.get(record.id)) });
+    }
+    if (shared) await googleDrive.reshare(files);
+    else await googleDrive.unshare(files);
     for (const r of family) if (r.drive) await patchDrive(r.id, { unshared: !shared });
     res.json({ shared, shareUrl: shareUrlOf(await storage.get(record.id)) });
   } catch (err) {
@@ -823,7 +885,7 @@ app.post('/api/recordings/:id/sharing', localOnly, express.json({ limit: '4kb' }
 
 app.post('/api/drive/disconnect', adminOnly, async (req, res, next) => {
   try {
-    await drive.disconnect();
+    await googleDrive.disconnect();
     res.json(drive.status());
   } catch (err) {
     next(err);
@@ -1187,7 +1249,7 @@ async function frameShotsOf(record) {
   for (const fid of record?.frames || []) {
     const r = await storage.get(fid).catch(() => null);
     if (!r || r.type !== 'screenshot') continue;
-    out.push({ id: r.id, at: r.meta?.fromRecording?.at || 0, title: r.meta?.title, fileId: r.drive?.videoId || null, driveStatus: r.drive?.status || null, viewerUrl: viewerUrl(r.id) });
+    out.push({ id: r.id, at: r.meta?.fromRecording?.at || 0, title: r.meta?.title, fileId: r.drive?.videoId || null, imageUrl: r.drive?.backend === 's3' ? r.drive.imageUrl || null : undefined, driveStatus: r.drive?.status || null, viewerUrl: viewerUrl(r.id) });
   }
   return out.sort((a, b) => a.at - b.at);
 }
@@ -1579,7 +1641,8 @@ const server = app.listen(config.port, config.host, () => {
   console.log(`BugSnap server on ${config.publicBaseUrl} (data: ${config.dataDir})`);
   if (auth.enabled) console.log(auth.users.length ? `Sign-in: on (${auth.users.length} user${auth.users.length === 1 ? '' : 's'})` : 'Sign-in: on, but no users yet. Add one: npm run user add <name>');
   const d = drive.status();
-  if (!d.configured) console.log(`Google Drive: not set up, recordings stay on this computer. Set it up at ${config.publicBaseUrl}/setup`);
+  if (d.provider === 's3') console.log(d.configured ? `S3 storage: ${d.bucket}, links open at ${d.viewerUrl}` : `S3 storage: not finished. Set it up at ${config.publicBaseUrl}/setup`);
+  else if (!d.configured) console.log(`Google Drive: not set up, recordings stay on this computer. Set it up at ${config.publicBaseUrl}/setup`);
   else if (!d.connected) console.log("Google Drive: not connected. Connect it in BugSnap Settings (click the extension icon, then the gear).");
   else console.log(`Google Drive: connected${d.email ? ` as ${d.email}` : ''}${d.viewerUrl ? '' : ' (VIEWER_URL not set: links point to Drive instead of the player)'}`);
 });

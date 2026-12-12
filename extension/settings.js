@@ -153,15 +153,57 @@ async function checkServer(announce = false) {
 
 // ---------------------------------------------------------------- Google Drive
 
+let driveGlyph = null; // the Google Drive logo, kept to put back after S3 was shown
+
 async function loadDrive() {
   const actions = $('driveActions');
   actions.replaceChildren();
   $('driveHelp').hidden = true;
+  driveGlyph ??= $('driveGlyph').innerHTML;
   try {
     const d = await api('GET', '/api/drive');
     $('driveDetails').hidden = !d.connected;
     $('shareBodiesRow').hidden = !d.connected;
     $('shareBodies').checked = d.shareBodies === true;
+    const s3 = d.provider === 's3';
+    $('driveTitle').textContent = s3 ? 'Cloud storage (S3)' : 'Google Drive';
+    $('driveLead').textContent = s3
+      ? 'Shares recordings and screenshots by link. Files and the share player go to your own bucket.'
+      : 'Shares recordings and screenshots by link. Files go to a BugSnap folder in your Drive.';
+    if (s3) $('driveGlyph').replaceChildren(icon('cloud-check'));
+    else $('driveGlyph').innerHTML = driveGlyph;
+    $('driveFolderLabel').textContent = s3 ? 'Bucket' : 'Folder';
+    if (s3) {
+      if (!d.configured) {
+        $('driveSub').textContent = 'Not finished on the setup page.';
+        setPill($('drivePill'), 'Not set up', 'warn');
+        navBadge('navDrive', 'warn');
+        actions.append(h('button', { class: 'btn primary sm', onclick: () => chrome.tabs.create({ url: `${server}/setup#s3` }) }, icon('arrow-square-out'), 'Open setup'));
+        return;
+      }
+      $('driveSub').textContent = d.bucket;
+      setPill($('drivePill'), 'Ready', 'ok');
+      navBadge('navDrive', 'ok');
+      $('driveFolder').textContent = `${d.bucket} (${d.endpoint ? new URL(d.endpoint).host : ''})`;
+      $('driveViewer').textContent = `${d.viewerUrl}/…`;
+      actions.append(
+        h('button', {
+          class: 'btn sm',
+          onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            try {
+              const r = await api('POST', '/api/drive/upload-all');
+              toast(r.queued ? `Uploading ${r.queued} recording${r.queued === 1 ? '' : 's'}` : 'Everything is already uploaded');
+            } catch (err) {
+              toast(err.message, false);
+            }
+            e.currentTarget.disabled = false;
+          },
+        }, icon('cloud-arrow-up'), 'Upload older recordings'),
+        h('button', { class: 'btn sm', onclick: () => chrome.tabs.create({ url: `${server}/setup#s3` }) }, 'Storage settings'),
+      );
+      return;
+    }
     if (!d.configured) {
       $('driveSub').textContent = 'Not set up on the server yet.';
       setPill($('drivePill'), 'Not set up');

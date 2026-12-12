@@ -53,6 +53,17 @@ function run(cmd, args, { input = '', timeoutMs = 120_000, cwd } = {}) {
   });
 }
 
+/**
+ * Claude Code flags a report can do without. No tools: a report needs none, and leaving them out
+ * cuts the prompt from ~14k tokens to <1k. Each entry is [flag, ...its values].
+ */
+const OPTIONAL_CLI_FLAGS = [['--restricted'], ['--tools', ''], ['--strict-mcp-config'], ['--no-session-persistence']];
+
+/** "error: unknown option '--restricted'" -> "--restricted" */
+function unknownOption(text) {
+  return /unknown option '(--[\w-]+)'/i.exec(String(text || ''))?.[1] || null;
+}
+
 export const API_MODELS = {
   'claude-opus-5-5': 'Claude Opus 5.5 (best)',
   'claude-sonnet-5-5': 'Claude Sonnet 5.5 (faster, cheaper)',
@@ -265,12 +276,27 @@ export class ReportWriter {
   async callCli(prompt, system) {
     const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'bugsnap-ai-'));
     try {
-      const raw = await run(
-        this.cmd,
-        // No tools: a report needs none, and leaving them out cuts the prompt from ~14k tokens to <1k.
-        ['-p', '--output-format', 'json', '--restricted', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--model', this.model, '--system-prompt', system],
-        { input: prompt, cwd, timeoutMs: 150_000 },
-      );
+      // Older Claude Code versions stop with "unknown option '--restricted'" (or another newer flag).
+      // Those flags only trim the prompt and tools, so drop the one it doesn't know and try again.
+      this.cliUnsupported ||= new Set();
+      let raw;
+      for (;;) {
+        const optional = OPTIONAL_CLI_FLAGS.filter(([flag]) => !this.cliUnsupported.has(flag)).flat();
+        const args = ['-p', '--output-format', 'json', ...optional, '--model', this.model, '--system-prompt', system];
+        let unknown;
+        try {
+          raw = await run(this.cmd, args, { input: prompt, cwd, timeoutMs: 150_000 });
+          unknown = unknownOption(raw);
+        } catch (err) {
+          unknown = unknownOption(err.message);
+          if (!unknown) throw err;
+        }
+        if (!unknown) break;
+        if (this.cliUnsupported.has(unknown) || !OPTIONAL_CLI_FLAGS.some(([flag]) => flag === unknown)) {
+          throw fail(`Claude Code on this computer is too old (it doesn't know ${unknown}). Run "claude update" in a terminal, then try again.`, 502);
+        }
+        this.cliUnsupported.add(unknown);
+      }
       let parsed;
       try {
         parsed = JSON.parse(raw);
@@ -376,14 +402,16 @@ function cleanup(text) {
 
 const SYSTEM_PROMPT = `You write bug reports and improvement suggestions for a software team, from a capture's data and the reporter's own words. The reporter may write in Sinhala, Singlish or broken English: understand it, then write the report in plain English.
 
-Write like a teammate telling another teammate about the problem: simple, direct, easy to read in a few seconds.
+Write like a teammate telling another teammate about the problem: simple and direct, but complete. Someone who has never seen the problem must understand exactly what is wrong, where, and why it matters, without opening the recording.
 
 Output ONLY the report in Markdown, in exactly this structure, with no preamble and no code fence:
 
 # <Title>
 
 ## Description
-<1-2 short sentences: what is wrong and where.>
+<2-4 plain sentences: what is wrong, on which page or feature, and when it happens (every time, only after a certain action, only for some data). Include the concrete detail that shows it: the wrong value, the missing message, the error shown.>
+
+**Impact:** <1 short sentence: what this can cause for the people using it or for the business, e.g. "Customers can't finish paying, so orders are lost." For a suggestion: what gets better.>
 
 ## Preconditions
 - <only what someone needs before step 1, e.g. "Logged in as an admin">
@@ -396,15 +424,17 @@ Output ONLY the report in Markdown, in exactly this structure, with no preamble 
 - Recording: <link>   (write "Screenshot: <link>" instead when the capture is a screenshot)
 
 ## Actual result
-<1-2 short sentences: what happens.>
+<1-3 short sentences: exactly what happens on screen, with the real values or messages.>
 
 ## Expected result
-<1 short sentence: only what should happen.>
+<1-2 short sentences: what should happen instead, with the right value or message when it is known.>
 
 How to write it:
 - Use short sentences and everyday words. Prefer "doesn't open" to "fails to render", "button" to "UI element", "page" to "view".
 - No filler or fancy words: never write "seamless", "significantly", "critical", "ensure", "utilize", "leverage", "functionality", "user experience", "it appears that", "in order to".
-- Say each thing once. Don't repeat the Description in Actual result. A useful extra fact (e.g. "It works with the Member role") goes in the Description.
+- Every sentence must carry a fact. No warm-up sentences, no summaries of what you already said, no "This issue…" or "It is important to note".
+- The Description explains the problem; Actual result is only what is seen after the last step. Don't copy whole sentences between them. A useful extra fact (e.g. "It works with the Member role") goes in the Description.
+- Impact is concrete and honest: say what goes wrong for people (can't pay, sees wrong data, loses typed work, has to reload). Don't exaggerate and don't use words like "critical", "severe" or "major"; when the effect is small, say so plainly (e.g. "Only cosmetic: the text is hard to read.").
 - Use the names people see on the screen (button labels, page names), not code names, CSS selectors or URLs.
 - Bold only the names of buttons, links and fields in the steps, e.g. Click **Save**.
 - No guessing about the cause in code. Mention a console error or failed request only when it clearly belongs to the problem, in one short line in Actual result, e.g. "The save request fails with error 500."
@@ -436,7 +466,9 @@ Example of the tone wanted:
 # Login Page - Error message stays after a correct password
 
 ## Description
-After a wrong password, the error message doesn't go away when the right password is entered.
+On the Login page, after one wrong password the "Wrong password" message stays at the top of the page, even after signing in with the right password. It happens every time, and the message only goes away after a page reload.
+
+**Impact:** People who mistype their password once think the second try also failed, so they may reset their password or contact support for no reason.
 
 ## Preconditions
 - Chrome 131 on Windows 11, 1366x768
@@ -450,10 +482,10 @@ After a wrong password, the error message doesn't go away when the right passwor
 - Recording: https://example.com/abc
 
 ## Actual result
-You are signed in, but "Wrong password" still shows at the top of the page.
+You are signed in and the dashboard opens, but "Wrong password" still shows above it.
 
 ## Expected result
-The error message goes away once the right password is entered.`;
+The "Wrong password" message disappears as soon as the right password is entered.`;
 
 function buildPrompt(c) {
   const lines = [];
