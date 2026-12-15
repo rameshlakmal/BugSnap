@@ -66,6 +66,18 @@ Video on the left, DevTools on the right, synced to the timeline.
 - **Info**: browser, OS, window size, time zone and every page visited.
 - Keyboard controls (Space, J/L, M, F), resizable panel, and **Copy link at 0:07** to point at an exact moment.
 
+### 🔁 Replay a bug once it's fixed
+
+Every recording becomes a test you can run again. Open the **Replay** tab in the player:
+
+- **Steps** are the recorded clicks, typing and choices. Turn steps off, or change the text a step types. Passwords and other hidden values are never saved: the replay asks for them each time.
+- **Checks** say what "fixed" means. BugSnap suggests them from what went wrong in the recording: *no console error like the one you saw*, *`POST /api/orders` succeeds*, *no server errors*. Add your own: text is (or isn't) on the page, the address contains something, or an element from a step is visible or shows a text. While recording, the ✓ button on the recording bar adds a check right there: click any part of the page and choose *be visible* or *show this text*.
+- **Run on**: replay on another copy of the site, like `http://localhost:3000` or staging, to check a fix before it ships.
+- **Replay** opens a small window, asks how to click, runs the steps in a new browser window and shows each step and check passing or failing. **Real clicks** use Chrome's debugger, so every site reacts as if a person clicked (Chrome shows a "started debugging this browser" bar while it runs). **Simple clicks** need no debugger and show no bar, but a few sites ignore them. Results are saved on the recording, with a picture of the page at the end, and **Post to issue** adds a "✅ Verified fixed" (or "❌ Still failing") comment to its GitHub issue.
+- **Playwright test** downloads the same steps and checks as a `.spec.ts` file. Put it in your project so the bug can't come back unnoticed: `BASE_URL=http://localhost:3000 npx playwright test`.
+
+Replays follow links into new tabs, open hover menus, scroll long lists to find an item, and work inside rich text editors, web components and frames on the page. They stay on the recorded site (a step that leads to another site stops the run) and skip file uploads. If a step fails, choose **Try again**, **Continue** or **Stop here**. Steps recorded before BugSnap 1.12 replay from their CSS path and names, which breaks more easily.
+
 ### ✨ AI bug reports
 
 Describe the problem in a sentence, pick **Bug** or **Suggestion**, and click **Write with Claude**. BugSnap combines your words with the steps, errors and environment it captured, and writes:

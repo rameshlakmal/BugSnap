@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const pub = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
-const ASSETS = ['viewer.js', 'viewer.css', 'tokens.css', 'icons.js', 'tooltip.js', 'logo.svg', 'theme.js', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'site.webmanifest', 'privacy.html'];
+const ASSETS = ['viewer.js', 'viewer-replay.js', 'replay-model.js', 'viewer.css', 'tokens.css', 'icons.js', 'tooltip.js', 'logo.svg', 'theme.js', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'site.webmanifest', 'privacy.html'];
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',

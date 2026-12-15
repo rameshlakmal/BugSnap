@@ -25,7 +25,8 @@
   let active = false;
   let early = []; // events from page load, held until we know whether this tab is recorded
 
-  const isMine = (r) => !!r && (r.mode === 'desktop' || r.tabId === myTabId);
+  // A tab recording also covers tabs the recorded tab opened (background.js adds them to extraTabs).
+  const isMine = (r) => !!r && (r.mode === 'desktop' || r.tabId === myTabId || (myTabId !== null && (r.extraTabs || []).includes(myTabId)));
 
   function applyState(next) {
     rec = next;
@@ -150,6 +151,26 @@
   on(window, 'pagehide', flush);
 
   const fromOverlay = (e) => e.target instanceof Element && e.target.id === OVERLAY_HOST;
+  /**
+   * The element the event really happened on. Inside a web component (shadow DOM) the page only
+   * sees the component itself as e.target; the composed path starts at the element inside it.
+   */
+  const realTarget = (e) => {
+    const first = e.composedPath ? e.composedPath()[0] : null;
+    if (first instanceof Element) return first;
+    return e.target instanceof Element ? e.target : null;
+  };
+  /** The components el is inside, outermost first, as CSS paths (each within the one before). */
+  function shadowHosts(el) {
+    const hosts = [];
+    for (let root = el.getRootNode(), i = 0; root instanceof ShadowRoot && i < 8; root = root.host.getRootNode(), i++) {
+      // A component's tag is usually unique on the page (<buy-box>): that is steadier than a path.
+      const tag = root.host.tagName.toLowerCase();
+      const outer = root.host.getRootNode();
+      hosts.unshift(outer.querySelectorAll(tag).length === 1 ? tag : cssPath(root.host));
+    }
+    return hosts;
+  }
 
   // ---- Relay from the page world ----
   on(window, 'message', (e) => {
@@ -191,27 +212,35 @@
     return el.innerText || el.textContent || '';
   };
 
-  function accessibleName(el) {
+  // A <label> that wraps its control: its text without the control's own (a dropdown's options).
+  const labelText = (label) => {
+    if (!label.querySelector('input,select,textarea,button')) return textOf(label);
+    const copy = label.cloneNode(true);
+    copy.querySelectorAll('input,select,textarea,button').forEach((n) => n.remove());
+    return copy.textContent || '';
+  };
+
+  function accessibleName(el, max = 60) {
     const aria = el.getAttribute('aria-label');
-    if (aria && aria.trim()) return clean(aria);
+    if (aria && aria.trim()) return clean(aria, max);
     const labelledBy = el.getAttribute('aria-labelledby');
     if (labelledBy) {
       const text = labelledBy
         .split(/\s+/)
         .map((id) => textOf(document.getElementById(id)))
         .join(' ');
-      if (text.trim()) return clean(text);
+      if (text.trim()) return clean(text, max);
     }
     if (el.labels && el.labels.length) {
-      const text = textOf(el.labels[0]);
-      if (text && text.trim()) return clean(text);
+      const text = labelText(el.labels[0]);
+      if (text && text.trim()) return clean(text, max);
     }
-    if (el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type) && el.value) return clean(el.value);
-    if (el instanceof HTMLImageElement && el.alt) return clean(el.alt);
+    if (el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type) && el.value) return clean(el.value, max);
+    if (el instanceof HTMLImageElement && el.alt) return clean(el.alt, max);
     const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
     if (!isField) {
       const text = textOf(el);
-      if (text.trim()) return clean(text);
+      if (text.trim()) return clean(text, max);
     }
     const fallback =
       el.getAttribute('title') ||
@@ -220,7 +249,7 @@
       el.querySelector?.('svg title')?.textContent ||
       el.getAttribute('name') ||
       (el.id && !/\d{3,}/.test(el.id) ? el.id.replace(/[-_]+/g, ' ') : '');
-    return clean(fallback);
+    return clean(fallback, max);
   }
 
   function roleOf(el) {
@@ -293,6 +322,140 @@
     return parts.join(' > ');
   }
 
+  // ---- How to find the element again (replaying the steps, Playwright tests) ----
+  // Several ways, strongest first. Ids that change on every page load (React useId, chart
+  // libraries, long numbers or hashes) are left out: they would not match next time.
+  const AUTO_ID = /\d{3,}|^:|^(radix|headlessui|mui|react-select|downshift|rc[-_]|ember|ext-gen|yui_)|[a-f0-9]{8,}|[A-Za-z0-9]{20,}/i;
+  const stableId = (el) => (el.id && el.id.length < 80 && !AUTO_ID.test(el.id) ? el.id : '');
+  const ARIA_ROLE = { link: 'link', button: 'button', checkbox: 'checkbox', radio: 'radio', switch: 'switch', tab: 'tab', option: 'option', menuitem: 'menuitem', menuitemcheckbox: 'menuitemcheckbox', menuitemradio: 'menuitemradio', treeitem: 'treeitem', combobox: 'combobox', dropdown: 'combobox', field: 'textbox', editor: 'textbox', slider: 'slider', image: 'img', listbox: 'listbox', textbox: 'textbox', searchbox: 'searchbox' };
+  const TEST_ATTRS = ['data-testid', 'data-test-id', 'data-test', 'data-cy', 'data-qa'];
+  const upTo = (s, max = 120) => {
+    const t = String(s || '').replace(/\s+/g, ' ').trim();
+    return t.length > max ? { text: t.slice(0, max), partial: true } : { text: t, partial: false };
+  };
+
+  // ---- Telling apart elements that look the same (replay-page.js has the same rules) ----
+  /** Elements with the same tag and name as el, in page order (el among them). */
+  function samePeers(el, name) {
+    const want = String(name).toLowerCase();
+    const all = document.querySelectorAll(el.tagName);
+    const out = [];
+    for (let i = 0; i < all.length && i < 3000; i++) {
+      const x = all[i];
+      if (x === el || accessibleName(x, 1000).toLowerCase() === want) out.push(x);
+    }
+    return out;
+  }
+  /**
+   * What names the card el sits in: the largest ancestor holding none of its look-alikes, then
+   * its heading, or else its first line of text other than el's own ("Python Interview Crash Course").
+   */
+  function cardContext(el, name, peers) {
+    let card = null;
+    for (let n = el.parentElement, i = 0; n && n !== document.body && n !== document.documentElement && i < 12; n = n.parentElement, i++) {
+      if (peers.some((p) => p !== el && n.contains(p))) break;
+      card = n;
+    }
+    if (!card) return '';
+    const own = String(name).replace(/\s+/g, ' ').trim().toLowerCase();
+    const heading = [...card.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')].find((h) => !h.contains(el) && !el.contains(h) && (h.textContent || '').trim());
+    const line = heading
+      ? (heading.innerText || heading.textContent || '').replace(/\s+/g, ' ').trim()
+      : String(card.innerText || '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).find((l) => l.length > 1 && l.toLowerCase() !== own) || '';
+    return line.slice(0, 120);
+  }
+
+  function targetOf(el, e) {
+    const t = { tag: el.tagName.toLowerCase(), css: cssPath(el) };
+    // Inside web components: the replay looks inside these, in order.
+    const hosts = shadowHosts(el);
+    if (hosts.length) t.shadow = hosts;
+    // Inside a frame (an embedded form or widget): which one, so a replay runs the step there.
+    if (window.top !== window) {
+      t.frame = { url: location.href.split('#')[0].slice(0, 500) };
+      if (window.name) t.frame.name = window.name.slice(0, 100);
+    }
+    const type = el.getAttribute('type');
+    if (type) t.type = type.toLowerCase();
+    for (const attr of TEST_ATTRS) {
+      const v = el.getAttribute(attr);
+      if (v) {
+        t.testId = { attr, value: v.slice(0, 120) };
+        break;
+      }
+    }
+    const id = stableId(el);
+    if (id) t.id = id;
+    const ariaRole = ARIA_ROLE[roleOf(el)];
+    if (ariaRole) t.ariaRole = el instanceof HTMLSelectElement && el.multiple ? 'listbox' : ariaRole;
+    if (el.getAttribute('name')) t.nameAttr = el.getAttribute('name').slice(0, 120);
+    if (!isPrivate(el)) {
+      const n = upTo(accessibleName(el, 1000));
+      if (n.text) {
+        t.name = n.text;
+        if (n.partial) t.namePartial = true;
+      }
+      if (el.labels && el.labels.length) {
+        const l = upTo(labelText(el.labels[0]));
+        if (l.text && !l.partial) t.label = l.text;
+      }
+      if (el.getAttribute('placeholder')) t.placeholder = el.getAttribute('placeholder').slice(0, 120);
+      const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
+      if (!isField && el.childElementCount <= 20) {
+        const x = upTo(el.innerText || el.textContent);
+        if (x.text && !x.partial) t.text = x.text;
+      }
+      // Where a link goes: tells apart several "Resume Learning" links on one page.
+      const link = el.closest('a[href]');
+      if (link) {
+        try {
+          const u = new URL(link.href, location.href);
+          if (/^https?:$/.test(u.protocol) && !(u.pathname === location.pathname && u.hash && !u.search)) t.href = (u.origin === location.origin ? u.pathname + u.search + u.hash : u.href).slice(0, 500);
+        } catch {
+          /* not a usable address */
+        }
+      }
+      // No name (an icon-only ⋯ button): its classes are what tell it from other elements.
+      const cls = typeof el.className === 'string' ? el.className.replace(/\s+/g, ' ').trim() : el.getAttribute('class') || '';
+      if (!t.name && cls) t.cls = cls.slice(0, 200);
+      // Several elements look the same (one button per card): which card, and which one in order.
+      if (t.name || t.cls) {
+        try {
+          const peers = t.name ? samePeers(el, t.name) : [...document.getElementsByTagName(el.tagName)].filter((x) => x === el || (x.getAttribute('class') || '').replace(/\s+/g, ' ').trim() === cls).slice(0, 3000);
+          if (peers.length > 1) {
+            t.nth = peers.indexOf(el) + 1;
+            t.of = peers.length;
+            const c = cardContext(el, t.name || '', peers);
+            if (c) t.context = c;
+          }
+        } catch {
+          /* context is a bonus */
+        }
+      }
+    }
+    // In a scrolled list (long lists only keep what is on screen in the page): where it was.
+    try {
+      for (let n = el.parentElement, i = 0; n && n !== document.body && n !== document.documentElement && i < 15; n = n.parentElement, i++) {
+        if (n.scrollHeight > n.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(n).overflowY)) {
+          t.scroller = { css: cssPath(n), top: Math.round(n.scrollTop) };
+          break;
+        }
+      }
+      if (window.scrollY > 0) t.pageY = Math.round(window.scrollY);
+    } catch {
+      /* a bonus */
+    }
+    const r = el.getBoundingClientRect();
+    t.rect = { w: Math.round(r.width), h: Math.round(r.height) };
+    // Where inside the element the click landed (0..1), so a replay clicks the same spot.
+    if (e && r.width > 0 && r.height > 0) {
+      const clamp = (v) => Math.min(1, Math.max(0, Math.round(v * 1000) / 1000));
+      t.fx = clamp((e.clientX - r.left) / r.width);
+      t.fy = clamp((e.clientY - r.top) / r.height);
+    }
+    return t;
+  }
+
   function describe(el) {
     const role = roleOf(el);
     const name = accessibleName(el);
@@ -304,13 +467,120 @@
   // Last recorded click or Enter, used to drop the redundant "Submits the form" step.
   let lastTrigger = { el: null, ts: 0 };
 
-  function action(kind, el, text, extra = {}) {
+  function action(kind, el, text, extra = {}, e = null) {
     if (kind === 'click' || kind === 'key') lastTrigger = { el, ts: Date.now() };
     const d = describe(el);
-    send({ type: 'action', action: kind, ts: Date.now(), text, role: d.role, name: d.name, selector: d.selector, ...extra });
+    let target;
+    try {
+      target = targetOf(el, e);
+    } catch {
+      target = undefined;
+    }
+    send({ type: 'action', action: kind, ts: Date.now(), text, role: d.role, name: d.name, selector: d.selector, target, ...extra });
   }
 
   // ---- Clicks ----
+  /**
+   * A click on a bare icon (an <svg> path, an <i>, an unlabeled image) in a <div> the page made
+   * clickable: record the clickable thing, not the drawing. That is the outermost element of the
+   * "pointer" area around it, within a few levels. Elements with their own name stay as they are.
+   */
+  function clickableAround(target) {
+    let el = target;
+    // Inside an <svg>: the <svg> itself.
+    if (el instanceof SVGElement && el.ownerSVGElement) el = el.closest('svg') || el;
+    const bare = (x) => !accessibleName(x, 80) && (x instanceof SVGElement || ['I', 'IMG', 'SPAN', 'EM', 'USE'].includes(x.tagName));
+    if (!bare(el)) return el;
+    let best = el;
+    let node = el;
+    for (let i = 0; i < 6 && node.parentElement && node.parentElement !== document.body; i++) {
+      const parent = node.parentElement;
+      if (getComputedStyle(parent).cursor !== 'pointer') break;
+      if (accessibleName(parent, 80)) {
+        // "✏️ Edit": the icon's own clickable label. But a clickable card around a ⋯ button that
+        // was already found is not the ⋯ button.
+        if (best === el) best = parent;
+        break;
+      }
+      best = parent;
+      node = parent;
+    }
+    return best;
+  }
+
+  // ---- Hover menus ----
+  // Items that only show while a menu is hovered: remember what the mouse was on, so a click on
+  // such an item records the menu to hover first.
+  let hoverTrail = []; // [{ el, ts }] newest last
+  on(
+    document,
+    'mouseover',
+    (e) => {
+      if (!active || !e.isTrusted || !(e.target instanceof Element) || fromOverlay(e)) return;
+      const el = realTarget(e).closest(INTERACTIVE) || realTarget(e);
+      if (hoverTrail.at(-1)?.el === el) return;
+      hoverTrail.push({ el, ts: Date.now() });
+      if (hoverTrail.length > 30) hoverTrail = hoverTrail.slice(-30);
+    },
+    { capture: true, passive: true },
+  );
+  const MENU = '[role=menu],[role=menubar],[role=listbox],[role=tree],nav,ul,ol,[class*=menu i],[class*=dropdown i],[class*=popover i],[class*=submenu i]';
+  /**
+   * The menu trigger that revealed el. Going back through what the mouse was on: moves inside el's
+   * menu (or onto el's ancestors) are skipped; the first thing outside is the candidate. It counts
+   * only when el is in its menu: right next to it in the page (li > button + ul), or the menu it
+   * names with aria-controls. Hovered within the last 10 s.
+   */
+  function hoverTriggerFor(el) {
+    const now = Date.now();
+    const menu = el.closest(MENU);
+    for (let i = hoverTrail.length - 1; i >= 0; i--) {
+      const { el: h, ts } = hoverTrail[i];
+      if (now - ts > 10000 || !h.isConnected) return null;
+      if (h === el || el.contains(h) || h.contains(el) || (menu && menu.contains(h))) continue;
+      const controls = h.getAttribute('aria-controls');
+      const named = controls && controls.split(/\s+/).some((id) => document.getElementById(id)?.contains(el));
+      const parent = h.parentElement;
+      const nextTo = menu && parent && parent !== document.body && parent.contains(menu) && !menu.contains(h);
+      return named || nextTo ? h : null;
+    }
+    return null;
+  }
+
+  /** "Clicks an icon in "Row B"" for something with no name (an icon-only ⋯ button). */
+  function unnamedClick(el, d) {
+    const what = el.matches('svg,img,i') || el.querySelector?.('svg,img,i') ? 'an icon' : `a ${d.tag}`;
+    let where = '';
+    try {
+      const cls = (el.getAttribute('class') || '').replace(/\s+/g, ' ').trim();
+      if (cls && !isPrivate(el)) {
+        const peers = [...document.getElementsByTagName(el.tagName)].filter((x) => x === el || (x.getAttribute('class') || '').replace(/\s+/g, ' ').trim() === cls).slice(0, 3000);
+        if (peers.length > 1) where = cardContext(el, '', peers);
+      }
+    } catch {
+      /* the sentence is a bonus */
+    }
+    return where ? `Clicks ${what} in ${quoted(clean(where, 60))}` : `Clicks ${what} on the page`;
+  }
+
+  // A real double-click (edit a cell, open a file) is its own step. On buttons and links a second
+  // click is usually impatience, so it stays one click there (replay-model.js merges those).
+  on(
+    document,
+    'dblclick',
+    (e) => {
+      if (!active || !e.isTrusted || fromOverlay(e)) return;
+      const target = realTarget(e);
+      if (!target) return;
+      const el = target.closest(INTERACTIVE) || clickableAround(target);
+      const d = describe(el);
+      if (['button', 'link', 'checkbox', 'radio', 'switch'].includes(d.role)) return;
+      const name = isPrivate(el) ? '' : d.name;
+      action('dblclick', el, name ? `Double-clicks on ${quoted(clean(name, 60))}` : `Double-clicks on the page (${d.tag})`, { x: e.clientX, y: e.clientY }, e);
+    },
+    true,
+  );
+
   const TEXT_INPUT_TYPES = new Set(['text', 'email', 'search', 'url', 'tel', 'number', 'password', 'date', 'datetime-local', 'month', 'time', 'week', '']);
 
   on(
@@ -318,13 +588,15 @@
     'click',
     (e) => {
       if (!active || !e.isTrusted || fromOverlay(e)) return;
-      const target = e.target instanceof Element ? e.target : null;
+      const target = realTarget(e);
       if (!target) return;
-      const el = target.closest(INTERACTIVE) || target;
+      const el = target.closest(INTERACTIVE) || clickableAround(target);
       // Focusing a text field is noise; the typing itself is recorded on change.
       if ((el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type)) || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return;
       // A click on a <label> also fires a click on its control; record the control only.
       if (el.tagName === 'LABEL' && el.control) return;
+      // Clicking into a text editor only puts the cursor there; the typing is recorded.
+      if (editorOf(target)) return;
 
       const d = describe(el);
       const name = isPrivate(el) ? '' : d.name;
@@ -341,9 +613,18 @@
       } else if (d.noun !== 'element') {
         text = name ? `Clicks the ${quoted(name)} ${d.noun}` : `Clicks a ${d.noun}`;
       } else {
-        text = name ? `Clicks on ${quoted(name)}` : `Clicks on the page (${d.tag})`;
+        text = name ? `Clicks on ${quoted(name)}` : unnamedClick(el, d);
       }
-      action('click', el, text.replace(/\s+/g, ' ').replace(' the  ', ' the '), { x: e.clientX, y: e.clientY });
+      const state = d.role === 'checkbox' || d.role === 'switch' ? { checked: el instanceof HTMLInputElement ? el.checked : el.getAttribute('aria-checked') === 'true' } : {};
+      // An item of a hover menu: the menu to hover first (a replay cannot see it otherwise).
+      let hover;
+      try {
+        const h = hoverTriggerFor(el);
+        if (h) hover = targetOf(h, null);
+      } catch {
+        /* a bonus */
+      }
+      action('click', el, text.replace(/\s+/g, ' ').replace(' the  ', ' the '), { x: e.clientX, y: e.clientY, ...state, ...(hover ? { hoverFirst: hover } : {}) }, e);
     },
     true,
   );
@@ -351,17 +632,79 @@
   // ---- Typing and selection (recorded once the value is committed) ----
   // Last value we reported per field, so Enter-then-change does not report twice.
   const reported = new WeakMap();
+  const shadowWatched = new WeakSet(); // web components whose change events are listened to
   on(
     document,
     'focusin',
     (e) => {
-      const el = e.target;
+      const el = realTarget(e);
+      // change events stay inside a web component: listen there too.
+      const root = el?.getRootNode();
+      if (root instanceof ShadowRoot && !shadowWatched.has(root)) {
+        shadowWatched.add(root);
+        root.addEventListener('change', onChange, true);
+      }
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) reported.set(el, el.value);
+      const ed = editorOf(el);
+      if (ed) reported.set(ed, editorText(ed));
+    },
+    true,
+  );
+
+  // ---- Rich text editors (contenteditable: comment boxes, chat inputs, docs) ----
+  // They send no change event: what was typed is recorded on leaving the editor, or before Enter.
+  /** The editable area el is in (the outermost one: editors nest editable blocks). */
+  function editorOf(el) {
+    if (!(el instanceof Element) || !el.isContentEditable) return null;
+    let root = el;
+    while (root.parentElement && root.parentElement.isContentEditable) root = root.parentElement;
+    return root;
+  }
+  const editorText = (ed) => String(ed.innerText || '').replace(/\u00a0/g, ' ').replace(/\n+$/, '');
+  function recordEditor(ed) {
+    const text = editorText(ed);
+    if (reported.get(ed) === text) return;
+    reported.set(ed, text);
+    const d = describe(ed);
+    const field = d.name ? `the ${quoted(clean(d.name, 40))} ${d.noun === 'element' ? 'editor' : d.noun}` : 'an editor';
+    if (isPrivate(ed)) action('input', ed, `Types a hidden value into ${field}`, { masked: true });
+    else if (!text) action('input', ed, `Clears ${field}`, { value: '' });
+    else action('input', ed, `Types ${quoted(clean(text, 80))} into ${field}`, { value: text.slice(0, 2000) });
+  }
+  on(
+    document,
+    'focusout',
+    (e) => {
+      if (!active || !e.isTrusted || fromOverlay(e)) return;
+      const ed = editorOf(realTarget(e));
+      // Still inside the same editor (focus moved between its blocks): not done yet.
+      if (ed && !(e.relatedTarget instanceof Node && ed.contains(e.relatedTarget))) recordEditor(ed);
+    },
+    true,
+  );
+
+  // ---- Choosing from suggestions with the keyboard ----
+  const CHOOSE_KEYS = { ArrowDown: '↓', ArrowUp: '↑', Tab: 'Tab' };
+  const offersChoices = (el) =>
+    el instanceof Element &&
+    (el.getAttribute('role') === 'combobox' || el.hasAttribute('aria-autocomplete') || el.hasAttribute('aria-activedescendant') || el.getAttribute('aria-expanded') === 'true' || (el instanceof HTMLInputElement && !!el.list));
+  // Fields where a choice was made with ↑/↓: their next value came from the widget, not typing.
+  const choosing = new WeakSet();
+  on(
+    document,
+    'input',
+    (e) => {
+      // Typing again (not a value the widget wrote) makes it typing once more.
+      if (e.isTrusted && e.inputType && e.inputType !== 'insertReplacementText') choosing.delete(e.target);
     },
     true,
   );
 
   function recordTextValue(el) {
+    if (choosing.has(el)) {
+      reported.set(el, el.value);
+      return;
+    }
     if (reported.get(el) === el.value) return;
     reported.set(el, el.value);
     const d = describe(el);
@@ -369,18 +712,19 @@
     if (isSecretInput(el) || isPrivate(el)) {
       action('input', el, `Enters a hidden value into ${field}`, { masked: true });
     } else if (!el.value) {
-      action('input', el, `Clears ${field}`);
+      action('input', el, `Clears ${field}`, { value: '' });
     } else {
-      action('input', el, `Types ${quoted(clean(el.value, 80))} into ${field}`);
+      action('input', el, `Types ${quoted(clean(el.value, 80))} into ${field}`, { value: el.value.slice(0, 2000) });
     }
   }
 
-  on(
-    document,
-    'change',
-    (e) => {
+  on(document, 'change', (e) => onChange(e), true);
+  function onChange(e) {
+    {
       if (!active || !e.isTrusted || fromOverlay(e)) return;
-      const el = e.target;
+      // Seen inside a web component already (it is listened to there).
+      if (e.eventPhase !== Event.AT_TARGET && e.currentTarget === document && realTarget(e)?.getRootNode() instanceof ShadowRoot) return;
+      const el = realTarget(e);
       if (!(el instanceof Element)) return;
       const d = describe(el);
       const field = d.name ? `the ${quoted(d.name)} ${d.noun}` : `a ${d.noun}`;
@@ -389,7 +733,8 @@
           action('select', el, `Chooses a hidden value in ${field}`, { masked: true });
         } else {
           const label = clean([...el.selectedOptions].map((o) => o.text).join(', '));
-          action('select', el, `Selects ${quoted(label)} in ${field}`);
+          const opts = [...el.selectedOptions];
+          action('select', el, `Selects ${quoted(label)} in ${field}`, { value: opts.map((o) => o.value).slice(0, 50), labels: opts.map((o) => clean(o.text, 120)).slice(0, 50) });
         }
       } else if (el instanceof HTMLInputElement && el.type === 'file') {
         const n = el.files ? el.files.length : 0;
@@ -399,9 +744,8 @@
       } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
         recordTextValue(el);
       }
-    },
-    true,
-  );
+    }
+  }
 
   // ---- Keys that change state ----
   on(
@@ -409,13 +753,24 @@
     'keydown',
     (e) => {
       if (!active || !e.isTrusted || fromOverlay(e) || e.repeat) return;
-      if (e.key !== 'Enter' && e.key !== 'Escape') return;
-      const el = e.target instanceof Element ? e.target : document.body;
-      // Report what was typed before the Enter that submits it.
-      if (e.key === 'Enter' && (el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type))) recordTextValue(el);
-      const d = describe(el);
-      const where = d.noun === 'field' || d.noun === 'editor' ? ` in the ${quoted(d.name)} ${d.noun}`.replace('the  ', 'the ') : '';
-      action('key', el, `Presses ${e.key}${where}`, { key: e.key });
+      const el = realTarget(e) || document.body;
+      const nav = CHOOSE_KEYS[e.key];
+      if (nav) {
+        // Only where they choose something (search suggestions, a combobox), so moving around a
+        // form or a text does not add steps.
+        if (!offersChoices(el)) return;
+      } else if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      // Report what was typed before the key that acts on it.
+      if ((e.key === 'Enter' || nav) && el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type)) recordTextValue(el);
+      // Enter in a chat box sends it: what was typed comes first.
+      const ed = e.key === 'Enter' ? editorOf(el) : null;
+      if (ed) recordEditor(ed);
+      // What the widget writes into the field after a choice is not typing.
+      if (nav) choosing.add(el);
+      const kel = ed || el; // in an editor: the editor, not the paragraph the cursor is in
+      const d = describe(kel);
+      const where = d.noun === 'field' || d.noun === 'editor' || d.noun === 'dropdown' ? ` in the ${quoted(clean(d.name, 40))} ${d.noun}`.replace('the  ', 'the ') : ed ? ' in the editor' : '';
+      action('key', kel, `Presses ${nav || e.key}${where}`, { key: e.key });
     },
     true,
   );
@@ -435,6 +790,40 @@
     },
     true,
   );
+
+  // ---- Checks added while recording (overlay.js "Add a check") ----
+  // Recorded as a step, so a replay checks it at the same point.
+  globalThis.__bugsnapAddCheck = (el, check) => {
+    if (!(el instanceof Element) || !isMine(rec)) return false;
+    // Adding a check pauses the recording (overlay.js), so it is usually added while paused:
+    // stamp it just before the pause began, where the video stopped. The recorder keeps only
+    // events from before the pause.
+    const paused = rec.status === 'paused' && Number.isFinite(rec.pausedAt);
+    if (!active && !paused) return false;
+    const ts = paused ? rec.pausedAt - 1 : Date.now();
+    const d = describe(el);
+    const what = !d.name ? `a ${d.tag} element` : d.noun === 'element' ? quoted(d.name) : `the ${quoted(d.name)} ${d.noun}`;
+    const shown = clean(check.text, 80);
+    const text =
+      check.kind !== 'element-text' ? `Checks that ${what} is visible`
+      : shown === d.name ? `Checks that ${quoted(shown)} is shown`
+      : `Checks that ${what} shows ${quoted(shown)}`;
+    const extra = { check: { kind: check.kind === 'element-text' ? 'element-text' : 'element-visible', ...(check.kind === 'element-text' ? { text: String(check.text || '').slice(0, 500) } : {}) } };
+    if (active) {
+      action('assert', el, text, extra);
+      return true;
+    }
+    // Paused: send() drops events, so queue this one directly.
+    let target;
+    try {
+      target = targetOf(el, null);
+    } catch {
+      target = undefined;
+    }
+    queue.push({ url: location.href, type: 'action', action: 'assert', ts, text, role: d.role, name: d.name, selector: d.selector, target, ...extra });
+    flush();
+    return true;
+  };
 
   // ---- Requests from the extension ----
   function onRuntimeMessage(msg, _sender, reply) {

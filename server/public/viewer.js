@@ -8,6 +8,8 @@
 //  - S3 storage player (uploaded into the bucket by src/s3.js): p/index.html?id=<slug>, data and
 //    video from the same bucket.
 
+import { createReplay } from './viewer-replay.js';
+
 const $ = (id) => document.getElementById(id);
 const CONFIG = globalThis.SCREENREC_CONFIG || {};
 const params = new URLSearchParams(location.search);
@@ -395,8 +397,26 @@ function render() {
   }
   renderInfo();
   renderReport();
+  if (!embedded && !isShot() && activeTab === 'replay') replay().render();
   sync();
 }
+
+// ---------------------------------------------------------------- replay tab (viewer-replay.js)
+
+let replayTab = null;
+function replay() {
+  replayTab ||= createReplay({ $, h, icon, rec: () => rec, local: !driveMode, recordingId: id, copyText, flash });
+  return replayTab;
+}
+// Back from the replay window: show its result.
+window.addEventListener('focus', async () => {
+  if (driveMode || activeTab !== 'replay' || !rec) return;
+  const fresh = await fetchRecording({ light: true }).catch(() => null);
+  if (fresh?.replay && JSON.stringify(fresh.replay.runs || []) !== JSON.stringify(rec.replay?.runs || [])) {
+    rec.replay = { ...(rec.replay || {}), runs: fresh.replay.runs };
+    replay().refreshRuns();
+  }
+});
 
 // ---------------------------------------------------------------- report tab
 
@@ -803,7 +823,7 @@ function setupShot() {
   $('stage').classList.add('is-shot');
   $('copyAtTime').hidden = true;
   if (!driveMode) $('annotate').hidden = false;
-  for (const t of ['steps', 'console', 'network']) document.querySelector(`[data-tab="${t}"]`).hidden = true;
+  for (const t of ['steps', 'console', 'network', 'replay']) document.querySelector(`[data-tab="${t}"]`).hidden = true;
   if (!['info', 'report'].includes(location.hash.slice(1))) document.querySelector('[data-tab="info"]').click();
   $('shot').addEventListener('error', () => {
     if (driveMode && !s3Mode && rec?.status === 'ready') useDriveFallback('Google Drive would not send the image to the player, so it opens in Drive’s own viewer.');
@@ -831,10 +851,10 @@ function empty(iconName, text) {
   return h('li', { class: 'empty' }, icon(iconName), text);
 }
 
-const ACTION_ICON = { click: 'cursor-click', input: 'keyboard', key: 'keyboard', select: 'list-checks', submit: 'check', upload: 'folder-open' };
+const ACTION_ICON = { click: 'cursor-click', input: 'keyboard', key: 'keyboard', select: 'list-checks', submit: 'check', upload: 'folder-open', assert: 'shield-check' };
 
 // Each kind of step gets its own soft colour so the list is easy to scan.
-const ACTION_TONE = { click: 'click', input: 'type', key: 'type', select: 'select', submit: 'submit', upload: 'upload' };
+const ACTION_TONE = { click: 'click', input: 'type', key: 'type', select: 'select', submit: 'submit', upload: 'upload', assert: 'submit' };
 
 function renderSteps() {
   const items = lists.steps.map((ev) =>
@@ -1822,9 +1842,11 @@ document.querySelectorAll('[data-tab]').forEach((b) =>
       x.classList.toggle('on', x === b);
       x.setAttribute('aria-selected', String(x === b));
     });
-    for (const name of ['info', 'steps', 'console', 'network', 'report']) $(`pane-${name}`).hidden = name !== activeTab;
+    for (const name of ['info', 'steps', 'console', 'network', 'report', 'replay']) $(`pane-${name}`).hidden = name !== activeTab;
     if (activeTab === 'report') checkAi();
-    $('toolbar').hidden = activeTab === 'info' || activeTab === 'report';
+    if (activeTab === 'replay') replay().onShow();
+    b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // the last tabs can sit past the edge of a narrow panel
+    $('toolbar').hidden = activeTab === 'info' || activeTab === 'report' || activeTab === 'replay';
     $('levels').hidden = activeTab !== 'console';
     $('netBar').hidden = activeTab !== 'network';
     applyFilter();

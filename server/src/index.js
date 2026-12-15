@@ -18,6 +18,7 @@ import { SetupStore, guessPlayerUrl, checkPlayer, playerTakesShortLinks } from '
 import { Integrations } from './integrations.js';
 import { Updater, installedVersion, restartSoon } from './update.js';
 import { cleanNotes, trimNotes } from './notes.js';
+import { cleanTest, cleanRun, runComment, MAX_RUNS, RUN_ID } from './replay.js';
 
 const storage = new LocalStorage(config.dataDir, { maxRecordingBytes: config.maxRecordingBytes });
 await storage.init();
@@ -1087,6 +1088,71 @@ async function createIssueFor(id, payload = {}) {
 app.post('/api/recordings/:id/github', localOrToken, express.json({ limit: '128kb' }), async (req, res, next) => {
   try {
     res.status(201).json(await createIssueFor(req.params.id, req.body || {}));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------- Replay (see src/replay.js)
+
+// The test made from the recording's steps: saved from the player's Replay tab.
+app.put('/api/recordings/:id/replay', localOrToken, express.json({ limit: '2mb' }), async (req, res, next) => {
+  try {
+    const test = cleanTest(req.body?.test);
+    const record = await storage.updateWith(req.params.id, (r) => {
+      r.replay = { ...(r.replay || {}), test, testSavedAt: new Date().toISOString() };
+    });
+    res.json(record.replay);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// A finished replay, sent by the extension (with a screenshot of the page at the end).
+app.post('/api/recordings/:id/replay/runs', requireUploadToken, express.json({ limit: '8mb' }), async (req, res, next) => {
+  try {
+    const run = cleanRun(req.body?.run);
+    const shot = typeof req.body?.shot === 'string' ? /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(req.body.shot) : null;
+    if (shot) {
+      await storage.get(req.params.id); // 404 before writing a file
+      await fsp.writeFile(storage.file(req.params.id, `replay-${run.id}.jpg`), Buffer.from(shot[1], 'base64'));
+      run.hasShot = true;
+    }
+    let dropped = [];
+    const record = await storage.updateWith(req.params.id, (r) => {
+      const runs = [run, ...(r.replay?.runs || []).filter((x) => x.id !== run.id)];
+      dropped = runs.slice(MAX_RUNS);
+      r.replay = { ...(r.replay || {}), runs: runs.slice(0, MAX_RUNS) };
+    });
+    for (const old of dropped) if (old.hasShot) fsp.rm(storage.file(record.id, `replay-${old.id}.jpg`), { force: true }).catch(() => {});
+    res.status(201).json(run);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/recordings/:id/replay/runs/:run/shot', (req, res) => {
+  if (!RUN_ID.test(req.params.run)) return res.sendStatus(404);
+  const p = storage.file(req.params.id, `replay-${req.params.run}.jpg`);
+  if (!existsSync(p)) return res.sendStatus(404);
+  res.sendFile(p, { headers: { 'Cache-Control': 'private, max-age=86400' } });
+});
+
+// "Verified fixed" (or "still failing") as a comment on the recording's GitHub issue.
+app.post('/api/recordings/:id/replay/runs/:run/github', localOrToken, express.json({ limit: '8kb' }), async (req, res, next) => {
+  try {
+    const record = await withPublicLink(await storage.get(req.params.id));
+    const run = (record.replay?.runs || []).find((x) => x.id === req.params.run);
+    if (!run) return res.status(404).json({ error: 'Replay run not found' });
+    const issues = record.github || [];
+    const issue = issues.find((i) => i.url === req.body?.issueUrl) || issues[0];
+    if (!issue) return res.status(400).json({ error: 'This recording has no GitHub issue yet' });
+    const comment = await github.comment({ repo: issue.repo, number: issue.number, body: runComment(record.replay?.test, run, `${linkOf(record)}#replay`) });
+    await storage.updateWith(record.id, (r) => {
+      const x = (r.replay?.runs || []).find((y) => y.id === run.id);
+      if (x) x.github = { url: comment.url, issue: issue.url };
+    });
+    res.status(201).json({ ...comment, issue: issue.url });
   } catch (err) {
     next(err);
   }

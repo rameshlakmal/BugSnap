@@ -16,6 +16,7 @@
     "test:integrations": "node test/integrations-mock.js",
     "test:update": "node test/update-test.js",
     "test:notes": "node test/notes-test.js",
+    "test:replay": "node test/replay-test.js",
     "test:s3": "node test/s3-mock.js && node test/s3-e2e.js",
     "test:s3-awscli": "node test/s3-sig-awscli.js",
     "release": "node scripts/release.js"

@@ -115,6 +115,7 @@
           <button role="tab" data-tab="console" aria-selected="false">Console<span class="count" id="c-console"></span><span class="errs" id="e-console" hidden></span></button>
           <button role="tab" data-tab="network" aria-selected="false">Network<span class="count" id="c-network"></span><span class="errs" id="e-network" hidden></span></button>
           <button role="tab" data-tab="report" aria-selected="false">Report</button>
+          <button role="tab" data-tab="replay" aria-selected="false" data-tip="Replay the steps to check a fix, or export a Playwright test">Replay</button>
         </nav>
         <div class="toolbar" id="toolbar">
           <label class="search"><span class="icon" data-icon="magnifying-glass"></span><input id="search" type="search" placeholder="Search" aria-label="Search" /></label>
@@ -162,6 +163,35 @@
             <nav class="nd-tabs" id="ndTabs" role="tablist"></nav>
             <div class="nd-body" id="ndBody"></div>
           </section>
+        </div>
+        <div class="pane replay" id="pane-replay" hidden>
+          <div class="rp-intro">
+            <p>Replay the recorded steps once the bug is fixed. The checks below say what "fixed" means.</p>
+            <div class="rp-actions" id="rpActions">
+              <button type="button" class="btn primary sm" id="rpRun" data-tip="Runs the steps in a new window with the BugSnap extension"><span class="icon" data-icon="play-fill"></span><span>Replay</span></button>
+              <button type="button" class="btn sm" id="rpDownload" data-tip="Download the steps and checks as a Playwright test (.spec.ts)"><span class="icon" data-icon="download-simple"></span><span>Playwright test</span></button>
+              <button type="button" class="btn ghost sm" id="rpCopy" data-tip="Copy the Playwright test"><span class="icon" data-icon="copy"></span><span>Copy code</span></button>
+            </div>
+            <p class="rp-note" id="rpRunNote"></p>
+          </div>
+          <div id="rpBody">
+            <section class="rp-card" id="rpRuns" hidden></section>
+            <section class="rp-card">
+              <label class="rp-label" for="rpBase">Run on</label>
+              <input class="rp-input mono" id="rpBase" type="url" spellcheck="false" autocomplete="off" />
+              <p class="rp-faint" id="rpBaseHint"></p>
+            </section>
+            <section class="rp-card">
+              <div class="rp-head"><strong>Checks</strong><span class="rp-faint">must hold at the end</span></div>
+              <ul class="rp-list" id="rpChecks"></ul>
+              <div id="rpAdd"></div>
+            </section>
+            <section class="rp-card">
+              <div class="rp-head"><strong>Steps</strong><span class="rp-faint" id="rpStepCount"></span><span class="spacer"></span><button type="button" class="btn ghost sm" id="rpReset" data-tip="Build the steps and checks again from the recording (your edits are lost)"><span class="icon" data-icon="arrow-counter-clockwise"></span><span>Start over</span></button></div>
+              <ol class="rp-list" id="rpSteps"></ol>
+            </section>
+            <p class="rp-faint rp-saved" id="rpSaved"></p>
+          </div>
         </div>
         <div class="pane report" id="pane-report" hidden>
           <div class="ask" data-local-only>

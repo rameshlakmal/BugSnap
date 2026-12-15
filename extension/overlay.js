@@ -158,6 +158,22 @@
     .swatch i { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); }
     .swatch.on i { box-shadow: 0 0 0 2px rgb(21 21 24), 0 0 0 4px currentColor; }
     .done { background: #fafafa; color: #18181b; padding: 0 12px; }
+    .pickbox { position: fixed; z-index: 2147483646; pointer-events: none; border: 2px solid #ff4747; border-radius: 4px; background: rgb(255 71 71 / .08); transition: all .06s linear; }
+    .pickpop {
+      position: fixed; z-index: 2147483647; width: 300px; padding: 12px; border-radius: 14px;
+      background: rgb(21 21 24 / .97); border: 1px solid rgb(255 255 255 / .1); color: #fafafa;
+      box-shadow: 0 12px 32px rgb(0 0 0 / .3); display: grid; gap: 8px;
+      font: 500 13px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    .pickpop strong { font-weight: 650; }
+    .pickpop .what { color: rgb(255 255 255 / .62); overflow-wrap: anywhere; }
+    .pickpop label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; padding: 6px; border-radius: 8px; }
+    .pickpop label:hover { background: rgb(255 255 255 / .06); }
+    .pickpop input[type=radio] { margin: 2px 0 0; accent-color: #ff4747; }
+    .pickpop input[type=text] { all: unset; box-sizing: border-box; width: 100%; height: 30px; padding: 0 8px; border-radius: 8px; background: rgb(255 255 255 / .08); border: 1px solid rgb(255 255 255 / .12); color: #fff; font: inherit; margin-top: 6px; }
+    .pickpop .row { display: flex; justify-content: flex-end; gap: 6px; }
+    .pickpop button { height: 32px; }
+    .pickpop .primary { background: #fafafa; color: #18181b; padding: 0 12px; }
     .done:hover { background: #fff; }
     .tip .k { font-size: 11px; font-weight: 600; padding: 3px 5px; border-radius: 5px; background: rgb(255 255 255 / .14); color: rgb(255 255 255 / .85); }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -183,6 +199,7 @@
   function destroy(immediate = true) {
     clearInterval(tick);
     stopDrawing(true);
+    stopPick(true);
     if (!immediate && els?.wrap && host) {
       const old = host;
       els.wrap.classList.add('leaving');
@@ -384,7 +401,10 @@
       return;
     }
 
-    if (status !== 'recording' && status !== 'paused') stopDrawing(true);
+    if (status !== 'recording' && status !== 'paused') {
+      stopDrawing(true);
+      stopPick(true);
+    }
 
     if (status === 'stopping') {
       bar.append(el('span', 'label'), spinner(), el('span', 'label', 'Saving…'));
@@ -397,6 +417,15 @@
       stopDrawing(true);
       bar.classList.add('mini');
       bar.append(btn({ cls: 'iconbtn', label: 'Show controls', html: el('span', `dot${status === 'paused' ? ' paused' : ''}`), onClick: () => { collapsed = false; render(); } }));
+      els.wrap.replaceChildren(bar);
+      return;
+    }
+
+    if (pick.on) {
+      const pausedTip = el('span', 'dot paused');
+      pausedTip.title = 'Recording is paused while you add a check';
+      bar.append(grip(), pausedTip, el('span', 'label', pick.el ? 'Choose what to check' : 'Click the part of the page to check'), el('span', 'sep'),
+        btn({ cls: '', label: 'Stop adding a check', kbd: 'Esc', iconName: 'x', text: 'Cancel', onClick: () => stopPick() }));
       els.wrap.replaceChildren(bar);
       return;
     }
@@ -415,7 +444,9 @@
         : btn({ cls: 'iconbtn', label: 'Pause', kbd: 'Alt+Shift+P', iconName: 'pause-fill', onClick: () => control('pause') }),
     );
     els.clock = el('span', `clock${status === 'paused' ? ' paused' : ''}`, fmt(elapsedMs(rec)));
-    bar.append(els.clock, el('span', 'sep'));
+    bar.append(els.clock);
+    if (checkNote && checkNote.until > Date.now()) bar.append(el('span', 'label muted', checkNote.text));
+    bar.append(el('span', 'sep'));
 
     const discard = btn({
       cls: 'iconbtn danger',
@@ -431,10 +462,144 @@
     });
     bar.append(
       btn({ cls: 'iconbtn', label: 'Draw on the page', iconName: 'pen-nib', onClick: startDrawing }),
+      btn({ cls: 'iconbtn', label: 'Add a check (what should be on the page once the bug is fixed)', iconName: 'check-circle', onClick: startPick }),
       discard,
       btn({ cls: 'iconbtn', label: 'Minimise', iconName: 'minus', onClick: () => { collapsed = true; render(); } }),
     );
     els.wrap.replaceChildren(bar);
+  }
+
+  // ---------------------------------------------------------------- checks
+  // "Add a check": click an element, then choose "is visible" or "shows this text". It becomes
+  // a step of the recording that a replay (and the Playwright test) checks at the same point.
+
+  // The recording pauses while a check is being added (no dead time in the video) and resumes
+  // after; pausedByPick: it was recording when the check started, so we resume it.
+  const pick = { on: false, box: null, pop: null, el: null, pausedByPick: false };
+  let checkNote = null; // "Check added", shown next to the clock for a moment
+  const fromBar = (e) => e.composedPath().includes(host);
+
+  function startPick() {
+    if (pick.on || !root) return;
+    if (draw.on) stopDrawing(true);
+    pick.on = true;
+    pick.el = null;
+    pick.pausedByPick = rec?.status === 'recording';
+    if (pick.pausedByPick) control('pause');
+    pick.box = el('div', 'pickbox');
+    pick.box.hidden = true;
+    root.insertBefore(pick.box, els.wrap);
+    window.addEventListener('pointermove', pickMove, true);
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu']) window.addEventListener(t, pickClick, true);
+    window.addEventListener('keydown', pickKeys, true);
+    render();
+  }
+
+  /** quiet: the recording is ending (or the pill is going away), so it is not resumed. */
+  function stopPick(quiet = false) {
+    if (!pick.on) return;
+    pick.on = false;
+    if (pick.pausedByPick && !quiet && rec?.status === 'paused') control('resume');
+    pick.pausedByPick = false;
+    pick.el = null;
+    pick.box?.remove();
+    pick.pop?.remove();
+    pick.box = pick.pop = null;
+    window.removeEventListener('pointermove', pickMove, true);
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu']) window.removeEventListener(t, pickClick, true);
+    window.removeEventListener('keydown', pickKeys, true);
+    if (els && !quiet) render();
+  }
+
+  function outline(target) {
+    if (!pick.box) return;
+    const r = target.getBoundingClientRect();
+    Object.assign(pick.box.style, { left: `${r.left - 2}px`, top: `${r.top - 2}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
+    pick.box.hidden = false;
+  }
+
+  function pickMove(e) {
+    if (pick.el || fromBar(e)) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (t && t !== document.documentElement && t !== document.body) outline(t);
+    else if (pick.box) pick.box.hidden = true;
+  }
+
+  function pickClick(e) {
+    if (fromBar(e)) return;
+    // The page must not react: this click only chooses what to check.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type !== 'click' || pick.el) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (!t || t === document.documentElement || t === document.body) return;
+    pick.el = t;
+    outline(t);
+    showPickPop(t);
+    render();
+  }
+
+  function pickKeys(e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (pick.el) {
+      pick.el = null;
+      pick.pop?.remove();
+      pick.pop = null;
+      render();
+    } else stopPick();
+  }
+
+  function showPickPop(target) {
+    pick.pop?.remove();
+    const isField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+    const shown = String(isField ? target.value : target.innerText || target.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const pop = el('div', 'pickpop');
+    pop.append(el('strong', '', 'Once the bug is fixed, this should…'));
+    const opt = (value, title, extra) => {
+      const l = el('label');
+      const r = document.createElement('input');
+      r.type = 'radio';
+      r.name = 'bs-check';
+      r.value = value;
+      const body = el('span');
+      body.append(el('span', '', title));
+      if (extra) body.append(extra);
+      l.append(r, body);
+      return { l, r };
+    };
+    const vis = opt('element-visible', 'be visible');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = shown;
+    input.placeholder = 'Text it should show';
+    const txt = opt('element-text', 'show this text', input);
+    (shown ? txt.r : vis.r).checked = true;
+    input.addEventListener('focus', () => (txt.r.checked = true));
+    const add = btn({ cls: 'primary', label: 'Add the check', text: 'Add check', onClick: () => {
+      const kind = txt.r.checked ? 'element-text' : 'element-visible';
+      if (kind === 'element-text' && !input.value.trim()) return input.focus();
+      const ok = globalThis.__bugsnapAddCheck?.(target, { kind, text: input.value.trim() });
+      checkNote = { text: ok ? 'Check added' : 'Not added', until: Date.now() + 2500 };
+      setTimeout(() => els && render(), 2600);
+      stopPick();
+    } });
+    const cancel = btn({ cls: '', label: 'Choose another element', text: 'Back', onClick: () => { pick.el = null; pick.pop?.remove(); pick.pop = null; render(); } });
+    const row = el('div', 'row');
+    row.append(cancel, add);
+    pop.append(vis.l, txt.l, row);
+    root.append(pop);
+    pick.pop = pop;
+    // Next to the element, inside the window.
+    const r = target.getBoundingClientRect();
+    const pw = 300;
+    const ph = pop.offsetHeight || 190;
+    const left = Math.min(window.innerWidth - pw - 12, Math.max(12, r.left));
+    const below = r.bottom + 10 + ph < window.innerHeight;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${below ? r.bottom + 10 : Math.max(12, r.top - ph - 10)}px`;
+    pop.addEventListener('keydown', (e) => e.key === 'Enter' && add.click());
   }
 
   // ---------------------------------------------------------------- drawing
@@ -766,7 +931,11 @@
         }
         return;
       }
-      if (e.data.type === 'ping') return window.postMessage({ source: 'bugsnap-ext', type: 'pong' }, location.origin);
+      if (e.data.type === 'ping') return window.postMessage({ source: 'bugsnap-ext', type: 'pong', replay: true }, location.origin);
+      if (e.data.type === 'replay') {
+        const r = await chrome.runtime.sendMessage({ type: 'replay:open', recordingId: e.data.id, test: e.data.test, issues: e.data.issues, title: e.data.title });
+        return window.postMessage({ source: 'bugsnap-ext', type: 'replay-ack', req: e.data.req, ...(r?.ok ? {} : { error: r?.error || 'The extension did not answer.' }) }, location.origin);
+      }
       if (e.data.type === 'theme' && ['light', 'dark', 'system'].includes(e.data.theme)) return chrome.storage.local.set({ theme: e.data.theme });
       if (e.data.type === 'annotate') {
         await chrome.runtime.sendMessage({ type: 'snap:edit', id: String(e.data.id || '') });

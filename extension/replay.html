@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="icons/icon32.png?v=5" type="image/png" sizes="32x32" />
+    <title>Replay · BugSnap</title>
+    <script src="lib/theme.js"></script>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="replay.css" />
+  </head>
+  <body>
+    <header class="top">
+      <span class="mark" data-icon="play-fill"></span>
+      <div class="titles">
+        <span class="kicker">Replay</span>
+        <h1 id="title">Recorded bug</h1>
+      </div>
+    </header>
+
+    <main>
+      <section id="gone" class="empty" hidden>
+        <strong>Nothing to replay</strong>
+        <p>This window lost its steps (the extension was reloaded). Start the replay again from the player's Replay tab.</p>
+      </section>
+
+      <section id="setup">
+        <p class="where">Runs on <strong id="where"></strong> <span class="faint" id="recordedOn" hidden></span></p>
+
+        <fieldset class="modes">
+          <legend>How should it click?</legend>
+          <label class="mode">
+            <input type="radio" name="mode" value="real" />
+            <span class="mode-body">
+              <strong>Real clicks</strong>
+              <span>Clicks and typing look exactly like a person's, so every site reacts to them. Uses Chrome's debugger: Chrome shows a <em>“BugSnap started debugging this browser”</em> bar while it runs. Cancel on that bar stops the replay.</span>
+            </span>
+          </label>
+          <label class="mode">
+            <input type="radio" name="mode" value="simple" />
+            <span class="mode-body">
+              <strong>Simple clicks</strong>
+              <span>Clicks are sent from inside the page. No debugger and no bar, but a few sites ignore clicks that don't come from a person.</span>
+            </span>
+          </label>
+          <p class="faint small">Your choice is remembered. You can switch every time.</p>
+        </fieldset>
+
+        <div class="box" id="secrets" hidden>
+          <strong>Hidden values</strong>
+          <p class="faint small">Passwords and similar values are never saved in recordings. Type them for this run (they are not stored).</p>
+          <div id="secretList" class="secret-list"></div>
+        </div>
+
+        <div class="box warn" id="risk" hidden>
+          <strong>Careful</strong>
+          <p id="riskText"></p>
+          <label class="tick"><input type="checkbox" id="riskOk" /> I understand, replay it anyway</label>
+        </div>
+
+        <h2>Steps <span class="faint" id="stepCount"></span></h2>
+        <ol class="list" id="steps"></ol>
+        <h2 id="checksHead">Checks <span class="faint">must hold at the end</span></h2>
+        <ul class="list" id="checks"></ul>
+      </section>
+
+      <section id="runView" hidden>
+        <div class="running" id="running"><span class="icon spin" data-icon="spinner-gap"></span> Replaying with <span id="runMode"></span>. Keep the new window open.</div>
+        <div class="decide" id="decide" role="alertdialog" aria-labelledby="decideTitle" hidden>
+          <strong id="decideTitle"></strong>
+          <p class="err" id="decideText"></p>
+          <p class="faint small" id="decideHint"></p>
+          <div class="decide-row">
+            <button class="btn sm" id="decideRetry"><span class="icon" data-icon="arrow-counter-clockwise"></span><span>Try again</span></button>
+            <button class="btn primary sm" id="decideSkip"><span class="icon" data-icon="play-fill"></span><span>Continue</span></button>
+            <span class="spacer"></span>
+            <button class="btn ghost sm" id="decideStop"><span class="icon" data-icon="stop-fill"></span><span>Stop here</span></button>
+          </div>
+        </div>
+        <div class="result" id="result" hidden>
+          <span id="resultIcon"></span>
+          <div>
+            <strong id="resultTitle"></strong>
+            <p id="resultText"></p>
+          </div>
+        </div>
+        <h2>Steps</h2>
+        <ol class="list" id="runSteps"></ol>
+        <h2 id="runChecksHead">Checks</h2>
+        <ul class="list" id="runChecks"></ul>
+        <p class="faint small" id="saveNote"></p>
+      </section>
+    </main>
+
+    <footer class="bar">
+      <button class="btn ghost sm" id="close">Close</button>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" id="openRec" data-icon-text><span class="icon" data-icon="arrow-square-out"></span><span>Recording</span></button>
+      <button class="btn sm" id="postGithub" hidden><span class="icon" data-icon="github-logo"></span><span>Post to issue</span></button>
+      <button class="btn sm" id="again" hidden><span class="icon" data-icon="arrow-counter-clockwise"></span><span>Run again</span></button>
+      <button class="btn sm" id="stop" hidden><span class="icon" data-icon="stop-fill"></span><span>Stop</span></button>
+      <div class="start-wrap">
+        <span class="faint small" id="startHint"></span>
+        <button class="btn primary sm" id="start" disabled><span class="icon" data-icon="play-fill"></span><span>Replay</span></button>
+      </div>
+    </footer>
+    <script src="lib/icons.js"></script>
+    <script type="module" src="replay.js"></script>
+  </body>
+</html>

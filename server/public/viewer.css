@@ -154,14 +154,14 @@ body.resizing .layout, body.resizing .side > * { transition: none; }
 body.resizing { cursor: col-resize; user-select: none; }
 body.resizing video, body.resizing iframe { pointer-events: none; }
 .side-head { display: none; } /* the tabs already say what this is */
-.tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; flex: none; }
+.tabs { display: flex; gap: 0; padding: 0 8px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; flex: none; }
 .tabs button {
   all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; position: relative;
-  font: 600 13.5px/1 var(--font); color: var(--muted); padding: 12px 8px 13px;
+  font: 600 13.5px/1 var(--font); color: var(--muted); padding: 12px 7px 13px;
 }
 .tabs button:hover { color: var(--text); }
 .tabs button.on { color: var(--text); }
-.tabs button.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--text); }
+.tabs button.on::after { content: ""; position: absolute; left: 7px; right: 7px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--text); }
 .tabs button:focus-visible { box-shadow: var(--ring); border-radius: 6px; }
 .count { font: 600 12px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--faint); }
 .errs { font: 700 11px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--on-live); background: var(--live); padding: 3px 5px; border-radius: var(--r-pill); min-width: 16px; text-align: center; }
@@ -768,3 +768,52 @@ html.embed-panel *::-webkit-scrollbar, html.embed-create *::-webkit-scrollbar { 
 /* Write with Claude is a helper, not the main action: neutral ink, so Create stays the one red/graphite button */
 .ask .btn.primary { background: var(--text); border-color: var(--text); color: var(--surface); }
 .ask .btn.primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--surface)); border-color: transparent; }
+
+/* ---------------------------------------------------------------- Replay tab (viewer-replay.js) */
+.replay { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.rp-intro p { margin: 0 0 10px; color: var(--muted); font-size: 13.5px; }
+.rp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rp-note { margin: 8px 0 0 !important; font-size: 12.5px; color: var(--faint) !important; }
+.rp-note:empty { display: none; }
+#rpBody { display: flex; flex-direction: column; gap: 12px; }
+.rp-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: grid; gap: 8px; background: var(--surface); }
+.rp-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.rp-head .spacer { flex: 1; }
+.rp-label { font-size: 13px; font-weight: 600; }
+.rp-faint { color: var(--faint); font-size: 12.5px; overflow-wrap: anywhere; }
+.rp-faint .icon { width: 13px; height: 13px; vertical-align: -2px; display: inline-flex; }
+.rp-faint .icon svg { width: 100%; height: 100%; fill: currentColor; }
+.rp-faint:empty { display: none; }
+.rp-err { color: var(--brand); font-size: 12.5px; }
+.rp-err:empty { display: none; }
+.rp-empty { color: var(--muted); padding: 24px 4px; text-align: center; }
+.rp-input { width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: 13px var(--font); }
+.rp-input.mono, .rp-faint.mono { font-family: var(--mono); font-size: 12px; }
+.rp-input:focus { outline: none; border-color: var(--text); }
+select.rp-input { padding-right: 6px; }
+.rp-row { display: flex; gap: 8px; align-items: center; }
+.rp-row.end { justify-content: flex-end; }
+.rp-method { width: 96px; flex: none; }
+.rp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rp-step, .rp-check { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-radius: 8px; font-size: 13.5px; }
+.rp-step:hover, .rp-check:hover { background: var(--surface-2); }
+.rp-step input[type="checkbox"], .rp-check input[type="checkbox"] { margin: 3px 0 0; accent-color: var(--brand); flex: none; }
+.rp-step.off .rp-step-body, .rp-check.off .rp-step-body, .rp-step.off .rp-glyph, .rp-check.off .rp-glyph { opacity: 0.45; }
+.rp-n { width: 18px; text-align: right; color: var(--faint); font-size: 12px; padding-top: 2px; font-variant-numeric: tabular-nums; flex: none; }
+.rp-glyph { width: 16px; height: 16px; margin-top: 2px; color: var(--muted); flex: none; display: inline-flex; }
+.rp-glyph svg { width: 100%; height: 100%; fill: currentColor; }
+.rp-step-body { min-width: 0; flex: 1; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.rp-check .btn { margin-left: auto; }
+.rp-none { padding: 4px; }
+.rp-addform { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: var(--surface-2); }
+.rp-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rp-run { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 10px; background: var(--surface-2); }
+.rp-pill { display: inline-flex; align-items: center; gap: 4px; font: 600 12px/1 var(--font); padding: 5px 8px; border-radius: 999px; flex: none; }
+.rp-pill .icon { width: 13px; height: 13px; display: inline-flex; }
+.rp-pill .icon svg { width: 100%; height: 100%; fill: currentColor; }
+.rp-run.ok .rp-pill { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.rp-run.bad .rp-pill { color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, transparent); }
+.rp-run-body { min-width: 0; flex: 1; display: grid; gap: 2px; font-size: 13px; }
+.rp-run-why { overflow-wrap: anywhere; }
+.rp-run-acts { display: flex; gap: 4px; flex: none; }
+.rp-saved { text-align: right; }

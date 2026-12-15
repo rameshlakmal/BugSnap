@@ -18,7 +18,8 @@
     "webRequest",
     "notifications",
     "clipboardRead",
-    "alarms"
+    "alarms",
+    "debugger"
   ],
   "host_permissions": [
     "<all_urls>"

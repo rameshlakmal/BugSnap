@@ -312,6 +312,14 @@ export class GitHub {
     const { data } = await this.request('POST', `/repos/${repo}/issues`, payload);
     return { number: data.number, url: data.html_url, repo, createdAt: data.created_at, nodeId: data.node_id };
   }
+
+  /** Add a comment to an issue (replay results). */
+  async comment({ repo, number, body }) {
+    if (!/^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/.test(repo || '')) throw fail('Unknown repository', 400);
+    if (!Number.isInteger(Number(number)) || Number(number) < 1) throw fail('Unknown issue', 400);
+    const { data } = await this.request('POST', `/repos/${repo}/issues/${Number(number)}/comments`, { body: String(body || '').slice(0, 65000) });
+    return { url: data.html_url, id: data.id };
+  }
 }
 
 /** Most recent first: `used` moved to the front of `list`, no repeats, at most `max`. */

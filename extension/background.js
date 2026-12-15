@@ -17,6 +17,7 @@ const HOOK_SCRIPT_ID = 'screenrec-page-hook';
 // at the picker's size; once sharing starts it shrinks to the live controls (see recorder.js).
 const RECORDER_WINDOW = { width: 820, height: 680 };
 const LIBRARY_WINDOW = { width: 1200, height: 800 };
+const REPLAY_WINDOW = { width: 460, height: 760 };
 
 // Let content scripts read the recording state.
 chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' }).catch(() => {});
@@ -495,6 +496,9 @@ async function cleanup(rec) {
 
 // ---------------------------------------------------------------- events
 
+/** A tab of a tab recording: the one recorded, or one it opened. */
+const recordedTab = (rec, tabId) => tabId === rec.tabId || (rec.extraTabs || []).includes(tabId);
+
 async function forward(events) {
   const rec = await getRec();
   // Paused/stopping still accepted: batches flushed at that moment carry events from before it,
@@ -502,8 +506,10 @@ async function forward(events) {
   if (!rec || !['recording', 'paused', 'stopping'].includes(rec.status)) return;
   // Screen recordings: only the tab you are looking at (the active tab of the focused window).
   // Background tabs (webmail, banking, admin pages polling) never end up in the report.
-  const shown = rec.mode === 'tab' ? rec.tabId : await shownTab();
-  const relevant = events.filter((e) => e.tabId === undefined || e.tabId === shown);
+  // A tab recording also keeps what happens in tabs it opened (a link with target=_blank), so a
+  // replay can follow; the video stays on the recorded tab.
+  const shown = rec.mode === 'tab' ? null : await shownTab();
+  const relevant = events.filter((e) => e.tabId === undefined || (rec.mode === 'tab' ? recordedTab(rec, e.tabId) : e.tabId === shown));
   if (relevant.length) toRecorder({ type: 'events', events: relevant });
 }
 
@@ -543,7 +549,7 @@ function netRedactUrl(raw) {
 const netHeaders = (list) =>
   Array.isArray(list) && list.length ? list.slice(0, 100).map((h) => [h.name, NET_SECRET_HEADER.test(h.name) ? '••••' : String(h.value ?? (h.binaryValue ? '[binary]' : '')).slice(0, 1000)]) : undefined;
 
-const netWanted = (d) => d.tabId >= 0 && /^(https?|wss?):/.test(d.url) && recCache && ['recording', 'paused', 'stopping'].includes(recCache.status) && (recCache.mode !== 'tab' || d.tabId === recCache.tabId);
+const netWanted = (d) => d.tabId >= 0 && /^(https?|wss?):/.test(d.url) && recCache && ['recording', 'paused', 'stopping'].includes(recCache.status) && (recCache.mode !== 'tab' || recordedTab(recCache, d.tabId));
 
 function netStart(d) {
   if (!netWanted(d)) return;
@@ -597,8 +603,22 @@ function shortUrl(url) {
   }
 }
 
+// ---- Frames (embedded forms, editors, widgets): recorded too, only while recording ----
+async function recordInFrame(tabId, frameId) {
+  const rec = await getRec();
+  if (!rec || (rec.mode === 'tab' && !recordedTab(rec, tabId))) return;
+  chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content.js'] }).catch(() => {});
+}
+async function recordInFrames(tabId) {
+  const frames = await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null);
+  for (const f of frames || []) if (f.frameId !== 0 && /^https?:/.test(f.url)) recordInFrame(tabId, f.frameId);
+}
+
 async function navCompleted(d) {
-  if (d.frameId !== 0) return;
+  if (d.frameId !== 0) {
+    if (/^https?:/.test(d.url)) recordInFrame(d.tabId, d.frameId);
+    return;
+  }
   const t = pendingTransitions.get(d.tabId) || { type: 'link', qualifiers: [], ts: Date.now() };
   pendingTransitions.delete(d.tabId);
   const rec = await getRec();
@@ -629,6 +649,21 @@ async function navHistory(d) {
   }, 400);
 }
 
+/**
+ * A recorded tab opened another (a link with target=_blank, window.open): say so, and in a tab
+ * recording keep recording there too. (Such links open without an opener, so tabs.onCreated
+ * cannot tell; the navigation that made the tab can.)
+ */
+async function tabOpened({ sourceTabId, tabId: newTabId, url }) {
+  const rec = await getRec();
+  if (!rec || rec.status !== 'recording') return;
+  if (rec.mode === 'tab' && !recordedTab(rec, sourceTabId)) return;
+  const tab = { id: newTabId, openerTabId: sourceTabId };
+  if (rec.mode === 'tab') await patchRec({ extraTabs: [...(rec.extraTabs || []), tab.id].slice(-10) });
+  // Sent as the opener's event, so a screen recording (which keeps the shown tab) keeps it too.
+  emit({ type: 'navigation', ts: Date.now(), tabId: tab.openerTabId, newTabId: tab.id, url, transition: 'tab_open', text: `Opens a new tab${url && !/^(about|chrome):/.test(url) ? ` (${shortUrl(url)})` : ''}` });
+}
+
 async function tabActivated({ tabId }) {
   const rec = await getRec();
   if (!rec || rec.status !== 'recording' || rec.mode !== 'desktop') return;
@@ -644,7 +679,8 @@ async function tabActivated({ tabId }) {
  */
 let watching = null; // the tab filter in use, or null when not listening
 function watchBrowser(rec) {
-  const want = rec ? (rec.mode === 'tab' && rec.tabId ? { tabId: rec.tabId } : {}) : null;
+  // One tab: the browser filters for it. With tabs it opened: every tab, filtered in the handlers.
+  const want = rec ? (rec.mode === 'tab' && rec.tabId && !rec.extraTabs?.length ? { tabId: rec.tabId } : {}) : null;
   if (JSON.stringify(want) === JSON.stringify(watching)) return;
   if (watching) {
     chrome.webRequest.onSendHeaders.removeListener(netStart);
@@ -654,11 +690,16 @@ function watchBrowser(rec) {
     chrome.webNavigation.onCompleted.removeListener(navCompleted);
     chrome.webNavigation.onHistoryStateUpdated.removeListener(navHistory);
     chrome.tabs.onActivated.removeListener(tabActivated);
+    chrome.webNavigation.onCreatedNavigationTarget.removeListener(tabOpened);
     pendingTransitions.clear();
     netStarts.clear();
   }
+  const starting = !watching;
   watching = want;
   if (!want) return;
+  // Frames already on the page when the recording starts.
+  if (starting && rec.mode === 'tab' && rec.tabId) recordInFrames(rec.tabId);
+  else if (starting) chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([t]) => t && recordInFrames(t.id)).catch(() => {});
   const filter = { urls: ['<all_urls>'], ...want };
   chrome.webRequest.onSendHeaders.addListener(netStart, filter, ['requestHeaders']);
   chrome.webRequest.onCompleted.addListener(netOk, filter, ['responseHeaders']);
@@ -667,6 +708,7 @@ function watchBrowser(rec) {
   chrome.webNavigation.onCompleted.addListener(navCompleted);
   chrome.webNavigation.onHistoryStateUpdated.addListener(navHistory);
   chrome.tabs.onActivated.addListener(tabActivated);
+  chrome.webNavigation.onCreatedNavigationTarget.addListener(tabOpened);
 }
 getRec(); // after a restart mid-recording, listen again
 
@@ -686,6 +728,26 @@ const handlers = {
     }
   },
   'library:open': () => openLibrary(),
+  // Replay a recording's steps (the player's Replay tab, on your own server only): the test is
+  // handed to replay.html, which asks how to click, then runs it in a new window.
+  'replay:open': async (msg, sender) => {
+    const { serverUrl } = await getSettings();
+    const fromServer = (() => {
+      try {
+        return new URL(sender.url).origin === new URL(serverUrl).origin;
+      } catch {
+        return false;
+      }
+    })();
+    const fromExtension = String(sender.url || '').startsWith(EXTENSION_ORIGIN);
+    if (!fromServer && !fromExtension) throw new Error('Replays start from the BugSnap player on your own server.');
+    const id = String(msg.recordingId || '');
+    if (!/^[A-Za-z0-9]{6,20}$/.test(id) || !msg.test || typeof msg.test !== 'object') throw new Error('Nothing to replay');
+    const key = crypto.randomUUID();
+    await chrome.storage.session.set({ [`replay:${key}`]: { recordingId: id, test: msg.test, issues: Array.isArray(msg.issues) ? msg.issues.slice(0, 10) : [], title: String(msg.title || '').slice(0, 200), at: Date.now() } });
+    await chrome.windows.create({ url: `replay.html?k=${key}`, type: 'popup', focused: true, ...(await centredBounds(REPLAY_WINDOW)) });
+    return true;
+  },
   // Settings installed an update and the server is back: load the new extension files.
   'update:reload': () => checkUpdates(),
   'snap:paste': () => openPasteEditor(),
@@ -911,7 +973,7 @@ const handlers = {
 // Content scripts run inside web pages, so treat what they send as untrusted: they may only ask for
 // the few things the page UI needs. Everything else (start a recording, settings, the recorder's
 // own messages) must come from one of BugSnap's own pages.
-const FROM_PAGES = new Set(['content:hello', 'page:events', 'control', 'frame:capture', 'open:url', 'player:origin', 'share:link', 'snap:edit', 'snip:cancel', 'snip:done', 'snip:image', 'snip:record']);
+const FROM_PAGES = new Set(['replay:open', 'content:hello', 'page:events', 'control', 'frame:capture', 'open:url', 'player:origin', 'share:link', 'snap:edit', 'snip:cancel', 'snip:done', 'snip:image', 'snip:record']);
 const EXTENSION_ORIGIN = chrome.runtime.getURL('');
 
 // ---- Background "Create": the dialog closes as soon as Create is clicked. The server trims the
