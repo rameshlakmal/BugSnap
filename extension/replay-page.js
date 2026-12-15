@@ -543,6 +543,24 @@
         const ok = got.toLowerCase().includes(clean(c.text).toLowerCase());
         return { ok, error: ok ? '' : `It shows "${got.slice(0, 120)}"`, got: got.slice(0, 200) };
       }
+      case 'element-style': {
+        // Picked for replay.js to read (readStyles in the model compares it with the design).
+        const f = find(c.target, { needVisible: false });
+        if (f.reason && !f.el) return { ok: false, error: 'Could not find the element' };
+        window.__bsStyleEl = f.el;
+        return { ok: true, picked: true };
+      }
+      case 'element-align': {
+        const a = find(c.target, { needVisible: false });
+        const b = find(c.target2, { needVisible: false });
+        if (a.reason && !a.el) return { ok: false, error: 'Could not find the first element' };
+        if (b.reason && !b.el) return { ok: false, error: 'Could not find the second element' };
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        };
+        return { ok: true, rects: [box(a.el), box(b.el)] };
+      }
       default:
         return { ok: false, error: `Unknown check ${c.kind}` };
     }

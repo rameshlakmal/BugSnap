@@ -794,6 +794,16 @@ select.rp-input { padding-right: 6px; }
 .rp-row { display: flex; gap: 8px; align-items: center; }
 .rp-row.end { justify-content: flex-end; }
 .rp-method { width: 96px; flex: none; }
+textarea.rp-input { height: auto; min-height: 64px; padding: 8px 10px; line-height: 1.45; resize: vertical; }
+/* Design values of a style check */
+.rp-design { margin-top: 6px; }
+.rp-design summary { cursor: pointer; color: var(--faint); font-size: 12.5px; }
+.rp-design[open] { display: grid; gap: 6px; }
+.rp-design .rp-row select { width: auto; flex: 1; }
+.rp-styles { display: grid; gap: 4px; margin-top: 4px; }
+.rp-srow { display: grid; grid-template-columns: minmax(84px, 120px) minmax(90px, 1fr) minmax(0, auto) 28px; gap: 8px; align-items: center; }
+.rp-srow .rp-input { height: 28px; }
+@media (max-width: 520px) { .rp-srow { grid-template-columns: 1fr 1fr 28px; } .rp-srow > .mono:not(input) { display: none; } }
 .rp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .rp-step, .rp-check { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-radius: 8px; font-size: 13.5px; }
 .rp-step:hover, .rp-check:hover { background: var(--surface-2); }

@@ -174,6 +174,26 @@
     .pickpop .row { display: flex; justify-content: flex-end; gap: 6px; }
     .pickpop button { height: 32px; }
     .pickpop .primary { background: #fafafa; color: #18181b; padding: 0 12px; }
+    /* Room left at the bottom for the recording bar; the buttons stay in view while the list scrolls. */
+    .pickpop { max-height: calc(100vh - 100px); overflow: auto; }
+    .pickpop > .row { position: sticky; bottom: -12px; margin: 0 -12px -12px; padding: 8px 12px 12px; background: rgb(21 21 24); border-top: 1px solid rgb(255 255 255 / .08); }
+    .pickpop.wide { width: 400px; }
+    .pickbox.first { border-style: dashed; background: rgb(255 71 71 / .04); }
+    .pickpop .hint { color: rgb(255 255 255 / .6); font-size: 12px; }
+    .pickpop .hint:empty { display: none; }
+    .pickpop textarea { all: unset; box-sizing: border-box; width: 100%; min-height: 58px; padding: 6px 8px; border-radius: 8px; background: rgb(255 255 255 / .08); border: 1px solid rgb(255 255 255 / .12); color: #fff; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; margin: 6px 0 4px; }
+    .pickpop .design { display: grid; gap: 2px; }
+    .pickpop .srow { display: grid; grid-template-columns: 92px 1fr 1fr 16px; gap: 6px; align-items: center; font-size: 12px; }
+    .pickpop .srow.head { color: rgb(255 255 255 / .5); font-size: 11px; }
+    .pickpop .srow .name { color: rgb(255 255 255 / .72); }
+    .pickpop .srow .now { font-family: ui-monospace, Consolas, monospace; color: rgb(255 255 255 / .62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pickpop .srow input { margin: 0; height: 24px; font: 12px ui-monospace, Consolas, monospace; }
+    .pickpop .mark { font-weight: 700; text-align: center; }
+    .pickpop .same { color: #7ad48a; }
+    .pickpop .diff { color: #ff7a7a; }
+    .pickpop .nowline { display: block; font-size: 12px; margin-top: 2px; }
+    .pickpop .gapwrap { display: inline-flex; gap: 4px; align-items: center; margin-left: 8px; }
+    .pickpop input.gapin { all: unset; box-sizing: border-box; width: 64px; height: 24px; padding: 0 6px; border-radius: 6px; background: rgb(255 255 255 / .08); border: 1px solid rgb(255 255 255 / .12); color: #fff; font: 12px ui-monospace, Consolas, monospace; }
     .done:hover { background: #fff; }
     .tip .k { font-size: 11px; font-weight: 600; padding: 3px 5px; border-radius: 5px; background: rgb(255 255 255 / .14); color: rgb(255 255 255 / .85); }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -424,7 +444,7 @@
     if (pick.on) {
       const pausedTip = el('span', 'dot paused');
       pausedTip.title = 'Recording is paused while you add a check';
-      bar.append(grip(), pausedTip, el('span', 'label', pick.el ? 'Choose what to check' : 'Click the part of the page to check'), el('span', 'sep'),
+      bar.append(grip(), pausedTip, el('span', 'label', pick.el ? 'Choose what to check' : pick.first ? 'Click the element it should line up with' : 'Click the part of the page to check'), el('span', 'sep'),
         btn({ cls: '', label: 'Stop adding a check', kbd: 'Esc', iconName: 'x', text: 'Cancel', onClick: () => stopPick() }));
       els.wrap.replaceChildren(bar);
       return;
@@ -475,7 +495,7 @@
 
   // The recording pauses while a check is being added (no dead time in the video) and resumes
   // after; pausedByPick: it was recording when the check started, so we resume it.
-  const pick = { on: false, box: null, pop: null, el: null, pausedByPick: false };
+  const pick = { on: false, box: null, pop: null, el: null, pausedByPick: false, first: null, firstBox: null };
   let checkNote = null; // "Check added", shown next to the clock for a moment
   const fromBar = (e) => e.composedPath().includes(host);
 
@@ -502,9 +522,11 @@
     if (pick.pausedByPick && !quiet && rec?.status === 'paused') control('resume');
     pick.pausedByPick = false;
     pick.el = null;
+    pick.first = null;
     pick.box?.remove();
     pick.pop?.remove();
-    pick.box = pick.pop = null;
+    pick.firstBox?.remove();
+    pick.box = pick.pop = pick.firstBox = null;
     window.removeEventListener('pointermove', pickMove, true);
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu']) window.removeEventListener(t, pickClick, true);
     window.removeEventListener('keydown', pickKeys, true);
@@ -533,9 +555,11 @@
     if (e.type !== 'click' || pick.el) return;
     const t = e.target instanceof Element ? e.target : null;
     if (!t || t === document.documentElement || t === document.body) return;
+    if (t === pick.first) return; // the other element, not the same one
     pick.el = t;
     outline(t);
-    showPickPop(t);
+    if (pick.first) showAlignPop(pick.first, t);
+    else showPickPop(t);
     render();
   }
 
@@ -548,7 +572,32 @@
       pick.pop?.remove();
       pick.pop = null;
       render();
+    } else if (pick.first) {
+      pick.first = null;
+      pick.firstBox?.remove();
+      pick.firstBox = null;
+      render();
     } else stopPick();
+  }
+
+  // The model (lib/replay-model.js) reads Figma's CSS and compares styles; loaded when first needed.
+  let modelLoad = null;
+  const loadModel = () => (modelLoad ||= import(chrome.runtime.getURL('lib/replay-model.js')).catch(() => null));
+
+  function placePop(pop, target) {
+    const r = target.getBoundingClientRect();
+    const pw = pop.offsetWidth || 300;
+    const ph = pop.offsetHeight || 190;
+    const left = Math.min(window.innerWidth - pw - 12, Math.max(12, r.left));
+    const below = r.bottom + 10 + ph < window.innerHeight;
+    const topY = below ? r.bottom + 10 : Math.max(12, r.top - ph - 10);
+    pop.style.left = `${Math.max(12, left)}px`;
+    pop.style.top = `${Math.max(12, Math.min(topY, window.innerHeight - ph - 88))}px`;
+  }
+
+  function addedNote(ok) {
+    checkNote = { text: ok ? 'Check added' : 'Not added', until: Date.now() + 2500 };
+    setTimeout(() => els && render(), 2600);
   }
 
   function showPickPop(target) {
@@ -567,7 +616,7 @@
       body.append(el('span', '', title));
       if (extra) body.append(extra);
       l.append(r, body);
-      return { l, r };
+      return { l, r, body };
     };
     const vis = opt('element-visible', 'be visible');
     const input = document.createElement('input');
@@ -575,30 +624,186 @@
     input.value = shown;
     input.placeholder = 'Text it should show';
     const txt = opt('element-text', 'show this text', input);
+    const design = opt('element-style', 'look like the design');
+    const align = opt('element-align', 'line up with another element');
     (shown ? txt.r : vis.r).checked = true;
     input.addEventListener('focus', () => (txt.r.checked = true));
+
+    // ---- look like the design: paste Figma's CSS, or type the values
+    const panel = el('div', 'design');
+    panel.hidden = true;
+    const rows = new Map(); // prop -> { input, now }
+    let model = null;
+    let ctx = { fontSize: 16 };
+    const paste = document.createElement('textarea');
+    paste.placeholder = 'Paste CSS from Figma (Dev Mode → Code → CSS), or type the values below';
+    paste.rows = 3;
+    const ignoredNote = el('div', 'hint');
+    const table = el('div', 'rows');
+    function mark(row) {
+      const want = row.input.value.trim();
+      row.mark.textContent = '';
+      row.mark.className = 'mark';
+      if (!want || !model) return;
+      const r = model.checkStyle(row.prop, row.now, want, ctx);
+      row.mark.textContent = r.ok ? '✓' : '≠';
+      row.mark.classList.add(r.ok ? 'same' : 'diff');
+      row.mark.title = r.ok ? 'Already looks like this' : `Now ${r.found}: different from the design`;
+    }
+    function addRow(prop) {
+      if (rows.has(prop)) return rows.get(prop);
+      const read = model.readStyles(target, [prop]);
+      const now = read?.values[prop] ?? '';
+      const nowShown = model.checkStyle(prop, now, now, ctx).found;
+      const line = el('div', 'srow');
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.placeholder = 'design value';
+      inp.setAttribute('aria-label', `${model.styleLabel(prop)}: design value`);
+      const row = { prop, input: inp, now, nowShown, mark: el('span', 'mark') };
+      inp.addEventListener('input', () => mark(row));
+      const nowEl = el('span', 'now', nowShown);
+      nowEl.title = `Now: ${nowShown}`;
+      line.append(el('span', 'name', model.styleLabel(prop)), nowEl, inp, row.mark);
+      table.append(line);
+      rows.set(prop, row);
+      return row;
+    }
+    paste.addEventListener('input', () => {
+      if (!model) return;
+      const { styles, ignored } = model.parseDesignCss(paste.value);
+      for (const s of styles) {
+        const row = addRow(s.prop);
+        row.input.value = s.want;
+        mark(row);
+      }
+      ignoredNote.textContent = ignored.length ? `Not checked (layout and pictures): ${ignored.join(', ')}` : '';
+    });
+    const head = el('div', 'srow head');
+    head.append(el('span', 'name', ''), el('span', 'now', 'Now'), el('span', '', 'Design'), el('span', 'mark', ''));
+    panel.append(paste, ignoredNote, head, table);
+    design.body.append(panel);
+    const showPanel = async () => {
+      const on = design.r.checked;
+      pop.classList.toggle('wide', on);
+      panel.hidden = !on;
+      if (on && !model) {
+        model = await loadModel();
+        if (!model) {
+          panel.replaceChildren(el('div', 'hint', 'Design checks could not load on this page.'));
+          return;
+        }
+        ctx = { fontSize: model.readStyles(target, ['font-size'])?.fontSize || 16 };
+        for (const [p] of model.STYLE_PROPS) addRow(p);
+      }
+      placePop(pop, target);
+      if (on) paste.focus();
+    };
+    for (const o of [vis, txt, design, align]) o.r.addEventListener('change', showPanel);
+
     const add = btn({ cls: 'primary', label: 'Add the check', text: 'Add check', onClick: () => {
+      if (align.r.checked) return startSecondPick(target);
+      if (design.r.checked) {
+        const styles = [...rows.values()].filter((r) => r.input.value.trim()).map((r) => ({ prop: r.prop, want: r.input.value.trim(), was: r.nowShown }));
+        if (!styles.length) return paste.focus();
+        addedNote(globalThis.__bugsnapAddCheck?.(target, { kind: 'element-style', styles }));
+        return stopPick();
+      }
       const kind = txt.r.checked ? 'element-text' : 'element-visible';
       if (kind === 'element-text' && !input.value.trim()) return input.focus();
-      const ok = globalThis.__bugsnapAddCheck?.(target, { kind, text: input.value.trim() });
-      checkNote = { text: ok ? 'Check added' : 'Not added', until: Date.now() + 2500 };
-      setTimeout(() => els && render(), 2600);
+      addedNote(globalThis.__bugsnapAddCheck?.(target, { kind, text: input.value.trim() }));
       stopPick();
     } });
     const cancel = btn({ cls: '', label: 'Choose another element', text: 'Back', onClick: () => { pick.el = null; pick.pop?.remove(); pick.pop = null; render(); } });
     const row = el('div', 'row');
     row.append(cancel, add);
-    pop.append(vis.l, txt.l, row);
+    pop.append(vis.l, txt.l, design.l, align.l, row);
     root.append(pop);
     pick.pop = pop;
-    // Next to the element, inside the window.
-    const r = target.getBoundingClientRect();
-    const pw = 300;
-    const ph = pop.offsetHeight || 190;
-    const left = Math.min(window.innerWidth - pw - 12, Math.max(12, r.left));
-    const below = r.bottom + 10 + ph < window.innerHeight;
-    pop.style.left = `${left}px`;
-    pop.style.top = `${below ? r.bottom + 10 : Math.max(12, r.top - ph - 10)}px`;
+    placePop(pop, target);
+    // Enter adds the check, except in the pasted CSS (several lines).
+    pop.addEventListener('keydown', (e) => e.key === 'Enter' && e.target !== paste && add.click());
+  }
+
+  // ---- line up with another element: pick the second one, then the rule
+  function startSecondPick(first) {
+    pick.pop?.remove();
+    pick.pop = null;
+    pick.first = first;
+    pick.el = null;
+    pick.firstBox?.remove();
+    pick.firstBox = el('div', 'pickbox first');
+    const r = first.getBoundingClientRect();
+    Object.assign(pick.firstBox.style, { left: `${r.left - 2}px`, top: `${r.top - 2}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
+    root.insertBefore(pick.firstBox, els.wrap);
+    render();
+  }
+
+  async function showAlignPop(first, second) {
+    pick.pop?.remove();
+    const model = await loadModel();
+    const pop = el('div', 'pickpop wide');
+    if (!model) {
+      pop.append(el('div', 'hint', 'Line-up checks could not load on this page.'));
+      root.append(pop);
+      pick.pop = pop;
+      return placePop(pop, second);
+    }
+    const box = (n) => {
+      const r = n.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    };
+    const a = box(first);
+    const b = box(second);
+    pop.append(el('strong', '', 'These two should…'));
+    const gapNow = (rule) => Math.round(model.checkAlign(rule, a, b, 0).found.match(/-?[\d.]+/)?.[0] || 0);
+    const choices = [];
+    for (const [rule, words] of Object.entries(model.ALIGN_RULES)) {
+      const l = el('label');
+      const r = document.createElement('input');
+      r.type = 'radio';
+      r.name = 'bs-align';
+      r.value = rule;
+      const body = el('span');
+      body.append(el('span', '', words));
+      let gap = null;
+      if (rule.startsWith('gap-')) {
+        gap = document.createElement('input');
+        gap.type = 'number';
+        gap.className = 'gapin';
+        gap.value = String(gapNow(rule));
+        gap.setAttribute('aria-label', 'Space in px, from the design');
+        gap.addEventListener('focus', () => (r.checked = true));
+        const wrap = el('span', 'gapwrap');
+        wrap.append(gap, el('span', '', 'px'));
+        body.append(wrap);
+      }
+      const now = el('span', 'nowline');
+      const update = () => {
+        const m = model.checkAlign(rule, a, b, gap ? Number(gap.value) : 0);
+        now.textContent = `Now: ${m.found} ${m.ok ? '✓' : '≠'}`;
+        now.className = `nowline ${m.ok ? 'same' : 'diff'}`;
+      };
+      gap?.addEventListener('input', update);
+      update();
+      body.append(now);
+      l.append(r, body);
+      choices.push({ r, gap, rule, words });
+      pop.append(l);
+    }
+    choices[0].r.checked = true;
+    const add = btn({ cls: 'primary', label: 'Add the check', text: 'Add check', onClick: () => {
+      const c = choices.find((x) => x.r.checked);
+      addedNote(globalThis.__bugsnapAddCheck?.(first, { kind: 'element-align', rule: c.rule, ruleText: c.words.toLowerCase(), value: c.gap ? Number(c.gap.value) || 0 : undefined, with: second }));
+      stopPick();
+    } });
+    const back = btn({ cls: '', label: 'Choose another element', text: 'Back', onClick: () => { pick.el = null; pick.pop?.remove(); pick.pop = null; render(); } });
+    const row = el('div', 'row');
+    row.append(back, add);
+    pop.append(row);
+    root.append(pop);
+    pick.pop = pop;
+    placePop(pop, second);
     pop.addEventListener('keydown', (e) => e.key === 'Enter' && add.click());
   }
 

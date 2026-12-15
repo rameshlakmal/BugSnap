@@ -6,7 +6,7 @@
 //  - Simple clicks: events sent from inside the page. No bar, but a few sites ignore them.
 // Nothing touches the debugger unless Real clicks is chosen. The result goes back to the server
 // (POST /api/recordings/:id/replay/runs) and shows in the player's Replay tab.
-import { describeCheck, rebase, riskySteps, normalizeTest, pathFits } from './lib/replay-model.js';
+import { describeCheck, rebase, riskySteps, normalizeTest, pathFits, readStyles, styleMismatches, checkAlign } from './lib/replay-model.js';
 
 const $ = (id) => document.getElementById(id);
 const ICONS = globalThis.ScreenRecIcons || {};
@@ -330,10 +330,27 @@ function guard() {
 }
 
 /** Run a helper from replay-page.js in the tab (injecting it first on a new page). */
+const pageTarget = () => (tab.frame ? { tabId: tab.id, frameIds: [tab.frame.id] } : { tabId: tab.id });
+
+/** A design check: the element's styles against the design, or two elements' boxes against a rule. */
+async function designCheck(c) {
+  const r = await page('check', c);
+  if (!r?.ok) return r;
+  if (c.kind === 'element-align') {
+    const m = checkAlign(c.rule, r.rects[0], r.rects[1], c.value);
+    return m.ok ? { ok: true } : { ok: false, error: `Measured: ${m.found}${c.rule.startsWith('gap-') ? ` (should be ${Number(c.value) || 0}px)` : ''}` };
+  }
+  const props = (c.styles || []).map((x) => x.prop);
+  const [res] = await chrome.scripting.executeScript({ target: pageTarget(), func: readStyles, args: [null, props] });
+  if (!res?.result) return { ok: false, error: 'Could not read the element' };
+  const bad = styleMismatches(c.styles, res.result);
+  return bad.length ? { ok: false, error: bad.join('; ') } : { ok: true };
+}
+
 async function page(name, ...args) {
   guard();
   // A step inside a frame (an embedded form or widget) runs in that frame.
-  const target = tab.frame ? { tabId: tab.id, frameIds: [tab.frame.id] } : { tabId: tab.id };
+  const target = pageTarget();
   await chrome.scripting.executeScript({ target, files: ['replay-page.js'] });
   const [res] = await chrome.scripting.executeScript({ target, func: (n, a) => window.__bsReplay[n](...a), args: [name, args] });
   return res?.result;
@@ -631,7 +648,7 @@ async function evalCheck(c) {
       while (Date.now() < end) {
         guard();
         try {
-          r = await page('check', c);
+          r = c.kind === 'element-style' || c.kind === 'element-align' ? await designCheck(c) : await page('check', c);
           if (r?.ok) return r;
         } catch (err) {
           r = { ok: false, error: err.message };

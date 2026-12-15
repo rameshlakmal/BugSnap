@@ -2,7 +2,7 @@
 // it, replays it through the BugSnap extension, and exports it as a Playwright spec.
 // The test is saved on the server (PUT /api/recordings/:id/replay); on a public share player it
 // can still be edited and exported, but not saved or replayed.
-import { buildTest, normalizeTest, toPlaywright, specFileName, describeCheck, targetLabel, CHECK_KINDS, rebase, normalizeCheck } from './replay-model.js';
+import { buildTest, normalizeTest, toPlaywright, specFileName, describeCheck, targetLabel, CHECK_KINDS, rebase, normalizeCheck, parseDesignCss, styleLabel, STYLE_PROPS, STYLE_PROP_NAMES, ALIGN_RULES } from './replay-model.js';
 
 /**
  * ctx: { $, h, icon, rec(), local, recordingId, copyText, flash, refresh() }
@@ -29,8 +29,9 @@ export function createReplay(ctx) {
 
   // ---------------------------------------------------------------- saving
 
-  function changed() {
-    renderEditor();
+  /** redraw false: while typing in a field (a redraw would take the cursor away). */
+  function changed(redraw = true) {
+    if (redraw) renderEditor();
     if (!ctx.local) return;
     clearTimeout(saveTimer);
     $('rpSaved').textContent = 'Saving…';
@@ -212,6 +213,50 @@ export function createReplay(ctx) {
 
   const STEP_ICON = { goto: 'compass', reload: 'arrow-clockwise', click: 'cursor-click', fill: 'keyboard', select: 'list-checks', press: 'keyboard', submit: 'check', upload: 'folder-open', assert: 'shield-check' };
 
+  /**
+   * The design values of a style check, to change: each value, remove one, paste more CSS from
+   * Figma (matching values are replaced, new ones added), or add one property.
+   */
+  function styleEditor(check) {
+    const rows = h('div', { class: 'rp-styles' });
+    const draw = () => {
+      rows.replaceChildren(
+        ...(check.styles || []).map((x) =>
+          h('div', { class: 'rp-srow' },
+            h('span', { class: 'rp-faint' }, styleLabel(x.prop)),
+            h('input', { class: 'rp-input mono', type: 'text', value: x.want, 'aria-label': `${styleLabel(x.prop)}: design value`, oninput: (e) => ((x.want = e.target.value), changed(false)) }),
+            h('span', { class: 'rp-faint mono', 'data-tip': 'What it was when the check was made' }, x.was ? `was ${x.was}` : ''),
+            h('button', { type: 'button', class: 'btn ghost icon-only sm', 'aria-label': `Remove ${styleLabel(x.prop)}`, 'data-tip': 'Do not check this', onclick: () => ((check.styles = check.styles.filter((y) => y !== x)), draw(), changed(false)) }, icon('x')),
+          ),
+        ),
+      );
+    };
+    draw();
+    const note = h('div', { class: 'rp-faint' });
+    const paste = h('textarea', { class: 'rp-input mono', rows: 3, placeholder: 'Paste CSS from Figma (Dev Mode → Code → CSS), or type lines like font-size: 14px', 'aria-label': 'CSS from the design' });
+    const apply = () => {
+      const { styles, ignored } = parseDesignCss(paste.value);
+      if (!styles.length) return (note.textContent = 'Nothing to check in that CSS.');
+      for (const n of styles) {
+        const old = (check.styles ||= []).find((y) => y.prop === n.prop);
+        if (old) old.want = n.want;
+        else check.styles.push(n);
+      }
+      paste.value = '';
+      note.textContent = ignored.length ? `Not checked (layout and pictures): ${ignored.join(', ')}` : '';
+      draw();
+      changed(false);
+    };
+    const more = h('select', { class: 'rp-input', 'aria-label': 'Add a property', onchange: (e) => {
+      const p = e.target.value;
+      if (!p) return;
+      (check.styles ||= []).push({ prop: p, want: '' });
+      draw();
+      rows.querySelector('.rp-srow:last-child input')?.focus();
+    } }, h('option', { value: '' }, 'Add a property…'), ...[...STYLE_PROP_NAMES].filter((p) => !(check.styles || []).some((y) => y.prop === p)).map((p) => h('option', { value: p }, styleLabel(p))));
+    return h('details', { class: 'rp-design' }, h('summary', {}, `Design values (${(check.styles || []).length})`), rows, paste, h('div', { class: 'rp-row' }, h('button', { type: 'button', class: 'btn sm', onclick: apply }, 'Use this CSS'), more), note);
+  }
+
   function renderEditor() {
     if (!test) return;
     const recordedOrigin = (() => {
@@ -232,7 +277,9 @@ export function createReplay(ctx) {
     $('rpSteps').replaceChildren(
       ...test.steps.map((s, i) => {
         const valueEdit =
-          s.kind === 'fill' && !s.secret
+          s.kind === 'assert' && s.check?.kind === 'element-style'
+            ? styleEditor(s.check)
+            : s.kind === 'fill' && !s.secret
             ? h('input', { class: 'rp-input mono', type: 'text', value: s.value, 'aria-label': 'Text to type', oninput: (e) => ((s.value = e.target.value), changed()) })
             : s.secret
               ? h('div', { class: 'rp-faint' }, icon('lock-simple'), ' Hidden value: asked when you replay')
@@ -260,7 +307,7 @@ export function createReplay(ctx) {
           { class: `rp-check${c.on ? '' : ' off'}` },
           h('input', { type: 'checkbox', checked: c.on, 'aria-label': 'Check on', onchange: (e) => ((c.on = e.target.checked), changed()) }),
           icon('shield-check', 'rp-glyph'),
-          h('div', { class: 'rp-step-body' }, h('div', {}, describeCheck(c)), c.why ? h('div', { class: 'rp-faint' }, c.auto ? `Suggested: ${c.why}` : c.why) : null),
+          h('div', { class: 'rp-step-body' }, h('div', {}, describeCheck(c)), c.why ? h('div', { class: 'rp-faint' }, c.auto ? `Suggested: ${c.why}` : c.why) : null, c.kind === 'element-style' ? styleEditor(c) : null),
           h('button', { type: 'button', class: 'btn ghost icon-only sm', 'data-tip': 'Remove this check', 'aria-label': 'Remove this check', onclick: () => ((test.checks = test.checks.filter((x) => x !== c)), changed()) }, icon('trash')),
         ),
       ),
@@ -275,7 +322,7 @@ export function createReplay(ctx) {
       box.replaceChildren(h('button', { type: 'button', class: 'btn sm', onclick: () => ((adding = { kind: 'text-visible', text: '', stepId: '', method: 'GET', path: '' }), renderAddCheck()) }, icon('plus'), h('span', {}, 'Add a check')));
       return;
     }
-    const targets = test.steps.filter((s) => s.target && !s.target.legacy && ['click', 'dblclick', 'fill', 'select', 'press'].includes(s.kind));
+    const targets = test.steps.filter((s) => s.target && !s.target.legacy && ['click', 'dblclick', 'fill', 'select', 'press', 'assert'].includes(s.kind));
     const kind = h('select', { class: 'rp-input', 'aria-label': 'Kind of check', onchange: (e) => ((adding.kind = e.target.value), renderAddCheck()) }, ...Object.entries(CHECK_KINDS).map(([k, v]) => h('option', { value: k, selected: k === adding.kind }, v.label)));
     const needs = CHECK_KINDS[adding.kind].needs;
     const fields = [];
@@ -285,6 +332,20 @@ export function createReplay(ctx) {
           ? h('select', { class: 'rp-input', 'aria-label': 'Element', onchange: (e) => (adding.stepId = e.target.value) }, h('option', { value: '' }, 'Choose the element (from a step)…'), ...targets.map((s) => h('option', { value: s.id, selected: s.id === adding.stepId }, `${test.steps.indexOf(s) + 1}. ${targetLabel(s.target)}`)))
           : h('div', { class: 'rp-faint' }, 'No step has an element to check. Record again with BugSnap 1.12 or later.'),
       );
+    }
+    if (adding.kind === 'element-align') {
+      fields.push(
+        targets.length
+          ? h('select', { class: 'rp-input', 'aria-label': 'Other element', onchange: (e) => (adding.stepId2 = e.target.value) }, h('option', { value: '' }, 'Lines up with… (an element from a step)'), ...targets.map((s) => h('option', { value: s.id, selected: s.id === adding.stepId2 }, `${test.steps.indexOf(s) + 1}. ${targetLabel(s.target)}`)))
+          : null,
+        h('div', { class: 'rp-row' },
+          h('select', { class: 'rp-input', 'aria-label': 'Rule', onchange: (e) => ((adding.rule = e.target.value), renderAddCheck()) }, ...Object.entries(ALIGN_RULES).map(([k, v]) => h('option', { value: k, selected: k === (adding.rule || 'left') }, v))),
+          String(adding.rule || '').startsWith('gap-') ? h('input', { class: 'rp-input mono rp-method', type: 'number', value: adding.value ?? '', placeholder: 'px', 'aria-label': 'Space in px', oninput: (e) => (adding.value = e.target.value) }) : null,
+        ),
+      );
+    }
+    if (adding.kind === 'element-style') {
+      fields.push(h('textarea', { class: 'rp-input mono', rows: 5, placeholder: 'Paste CSS from Figma (Dev Mode → Code → CSS), or type lines like:\nbackground: #1A73E8;\nfont-size: 14px;', 'aria-label': 'CSS from the design', oninput: (e) => (adding.css = e.target.value) }, adding.css || ''));
     }
     if (needs.includes('text') || needs === 'match?') {
       const ph = { 'text-visible': 'e.g. Order confirmed', 'text-absent': 'e.g. Something went wrong', 'url-contains': 'e.g. /orders/', 'element-text': 'e.g. 3 items', 'no-console-error': 'Part of the message (empty: any error)' }[adding.kind];
@@ -305,7 +366,11 @@ export function createReplay(ctx) {
       if (needs.includes('target') && !target) return (err.textContent = 'Choose the element.');
       if (needs.includes('text') && !a.text.trim()) return (err.textContent = 'Type the text to look for.');
       if (needs === 'request' && !a.path.trim().startsWith('/')) return (err.textContent = 'The path starts with /, like /api/orders.');
-      const c = normalizeCheck({ kind: a.kind, text: a.text.trim(), match: a.kind === 'no-console-error' ? a.text.trim() : undefined, method: a.method, path: a.path.trim(), target, on: true });
+      const target2 = test.steps.find((s) => s.id === a.stepId2)?.target;
+      if (a.kind === 'element-align' && !target2) return (err.textContent = 'Choose the element it lines up with.');
+      const styles = a.kind === 'element-style' ? parseDesignCss(a.css || '').styles : undefined;
+      if (a.kind === 'element-style' && !styles.length) return (err.textContent = 'Paste the CSS from Figma, or type values like font-size: 14px.');
+      const c = normalizeCheck({ kind: a.kind, styles, target2, rule: a.rule || 'left', value: a.value, text: a.text.trim(), match: a.kind === 'no-console-error' ? a.text.trim() : undefined, method: a.method, path: a.path.trim(), target, on: true });
       test.checks.push(c);
       adding = null;
       changed();

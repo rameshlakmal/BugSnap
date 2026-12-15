@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildTest, buildSteps, suggestChecks, toPlaywright, normalizeTest, rebase, riskySteps, pwLocator, describeCheck, pathPattern, pathFits, withoutText } from '../public/replay-model.js';
+import { buildTest, buildSteps, suggestChecks, toPlaywright, normalizeTest, rebase, riskySteps, pwLocator, describeCheck, pathPattern, pathFits, withoutText, parseDesignCss, checkStyle, checkAlign, styleMismatches, normalizeCheck } from '../public/replay-model.js';
 import { runComment, cleanRun } from '../src/replay.js';
 
 const ok = (m) => console.log(`  ok  ${m}`);
@@ -185,6 +185,69 @@ assert.equal(pwLocator({ ariaRole: 'button', name: "Don't stop" }), "page.getByR
   const kept = normalizeTest({ startUrl: 'https://a.com/', steps: [{ id: 'k', kind: 'click', on: true, text: 'x', target: { css: 'a', shadow: ['x-y'], frame: { url: 'https://a.com/f' }, scroller: { css: '#l', top: 5 } }, hoverFirst: { css: 'm' }, tab: 2, opensTab: 3 }] }).steps[0];
   assert.deepEqual([kept.target.shadow, kept.target.frame.url, kept.target.scroller.top, kept.hoverFirst.css, kept.tab, kept.opensTab], [['x-y'], 'https://a.com/f', 5, 'm', 2, 3]);
   ok('hover menus, long lists, web components and frames: kept and exported');
+}
+
+{
+  // Design checks: Figma's CSS read into values, compared within rounding, saved, described, exported.
+  const { styles, ignored } = parseDesignCss(`display: flex;
+padding: 12px 24px;
+border: 1px solid var(--Grey-300, #DADCE0);
+background: var(--Primary, #1A73E8);
+box-shadow: 0px 1px 2px 0px rgba(60, 64, 67, 0.30);
+color: var(--White, #FFF);
+font-family: Inter;
+font-size: 14px;
+font-weight: 500;
+line-height: 20px; /* 142.857% */
+background: linear-gradient(90deg, #fff, #000);`);
+  const want = Object.fromEntries(styles.map((s) => [s.prop, s.want]));
+  assert.deepEqual(want, { padding: '12px 24px', 'border-width': '1px', 'border-style': 'solid', 'border-color': '#DADCE0', 'background-color': '#1A73E8', 'box-shadow': '0px 1px 2px 0px rgba(60, 64, 67, 0.30)', color: '#FFF', 'font-family': 'Inter', 'font-size': '14px', 'font-weight': '500', 'line-height': '20px' });
+  assert.deepEqual(ignored, ['display', 'background']);
+  const fits = (p, a, w, c) => checkStyle(p, a, w, c).ok;
+  assert.ok(fits('background-color', 'rgb(26, 115, 232)', '#1A73E8'));
+  assert.ok(fits('background-color', 'rgb(27, 116, 232)', '#1A73E8'), 'rounding in a channel');
+  assert.ok(!fits('background-color', 'rgb(26, 128, 232)', '#1A73E8'));
+  assert.equal(checkStyle('background-color', 'rgb(26, 128, 232)', '#1A73E8').found, '#1A80E8');
+  assert.ok(!fits('font-size', '13px', '14px'), '1px off is a bug');
+  assert.ok(fits('width', '120.4px', '120px'), 'sub-pixel rounding');
+  assert.ok(fits('padding', '12px 24px', '12px 24px 12px 24px'));
+  assert.equal(checkStyle('padding', '12px 20px', '12px 24px').found, '12px 20px');
+  assert.ok(fits('line-height', '21px', '150%', { fontSize: 14 }));
+  assert.ok(fits('line-height', '21px', '1.5', { fontSize: 14 }));
+  assert.ok(fits('font-weight', '500', 'Medium'));
+  assert.ok(fits('font-family', '"Inter", sans-serif', 'Inter'));
+  assert.ok(fits('letter-spacing', 'normal', '0px'));
+  assert.ok(!fits('letter-spacing', '0.5px', '0.25px'));
+  assert.ok(fits('box-shadow', 'rgba(60, 64, 67, 0.3) 0px 1px 2px 0px', '0px 1px 2px 0px rgba(60, 64, 67, 0.30)'));
+  assert.ok(!fits('box-shadow', 'none', '0px 1px 2px 0px #000'));
+  assert.ok(fits('border-color', 'rgb(218, 220, 224)', '#DADCE0'));
+  assert.ok(fits('opacity', '0.5', '50%'));
+  assert.ok(fits('text-align', 'start', 'left'));
+  const box = (left, top, width, height) => ({ left, top, width, height });
+  assert.ok(checkAlign('left', box(10, 0, 50, 20), box(10.3, 40, 80, 20)).ok);
+  assert.equal(checkAlign('left', box(10, 0, 50, 20), box(13, 40, 80, 20)).found, 'left edges 3px apart');
+  assert.ok(checkAlign('gap-x', box(0, 0, 50, 20), box(62, 0, 50, 20), 12).ok);
+  assert.ok(!checkAlign('gap-x', box(0, 0, 50, 20), box(56, 0, 50, 20), 12).ok);
+  assert.ok(!checkAlign('inside', box(0, 0, 120, 20), box(0, 0, 100, 40)).ok);
+  assert.ok(checkAlign('no-overlap', box(0, 0, 50, 20), box(50, 0, 50, 20)).ok);
+  // Saved: only known properties with a value; line-up rule and gap kept.
+  const sc = normalizeCheck({ kind: 'element-style', target: { name: 'Pay', ariaRole: 'button' }, styles: [{ prop: 'color', want: '#FFF', was: '#FFFFFF' }, { prop: 'display', want: 'flex' }, { prop: 'font-size', want: '' }] });
+  assert.deepEqual(sc.styles, [{ prop: 'color', want: '#FFF', was: '#FFFFFF' }]);
+  assert.equal(describeCheck(sc), 'The "Pay" button looks like the design: text color #FFF');
+  const ac = normalizeCheck({ kind: 'element-align', target: { name: 'Pay', ariaRole: 'button' }, target2: { name: 'Cancel', ariaRole: 'button' }, rule: 'gap-x', value: '12' });
+  assert.deepEqual([ac.rule, ac.value, ac.target2.name], ['gap-x', 12, 'Cancel']);
+  assert.equal(describeCheck(ac), 'The "Pay" button is 12px from the "Cancel" button (side by side)');
+  // Mismatches worded for a report.
+  assert.deepEqual(styleMismatches([{ prop: 'font-size', want: '14px' }, { prop: 'color', want: '#FFF' }], { values: { 'font-size': '13px', color: 'rgb(255, 255, 255)' }, fontSize: 13 }), ['Font size: should be 14px, is 13px']);
+  // Export: the reading and comparing functions travel with the test, only when needed.
+  const spec = toPlaywright({ steps: [], checks: [sc, ac] });
+  assert.ok(spec.includes('const readStyles = function readStyles('), 'readStyles in the spec');
+  assert.ok(spec.includes('const checkStyle = function checkStyle('), 'checkStyle in the spec');
+  assert.ok(spec.includes('const checkAlign = function checkAlign('), 'checkAlign in the spec');
+  assert.ok(spec.includes(".evaluate(readStyles, [\"color\"])"), 'reads the checked properties');
+  assert.ok(spec.includes("checkAlign('gap-x', a, b, 12)"), 'line-up rule and gap');
+  assert.ok(!toPlaywright({ steps: [], checks: [] }).includes('readStyles'), 'not added when unused');
+  ok('design checks: Figma CSS, comparing, line-ups, saving, wording, export');
 }
 }
 

@@ -9,7 +9,8 @@
 //           kind: goto | click | fill | select | press | submit | upload | reload | assert
 //   Check = { id, kind, text?, match?, method?, path?, target?, auto?, why?, on }
 //           kind: text-visible | text-absent | url-contains | element-visible | element-text |
-//                 no-console-error | request-ok | no-server-errors
+//                 element-style | element-align | no-console-error | request-ok | no-server-errors
+//           (element-style: styles = [{ prop, want, was? }]; element-align: target2, rule, value?)
 
 export const TEST_VERSION = 1;
 
@@ -20,6 +21,8 @@ export const CHECK_KINDS = {
   'url-contains': { label: 'Address contains', needs: 'text' },
   'element-visible': { label: 'Element from a step is visible', needs: 'target' },
   'element-text': { label: 'Element from a step shows text', needs: 'target+text' },
+  'element-style': { label: 'Element looks like the design', needs: 'target+styles' },
+  'element-align': { label: 'Two elements line up', needs: 'target+target2' },
   'no-console-error': { label: 'No console error', needs: 'match?' },
   'request-ok': { label: 'Request succeeds', needs: 'request' },
   'no-server-errors': { label: 'No request fails with a server error (5xx)', needs: '' },
@@ -375,6 +378,17 @@ export function normalizeCheck(c) {
     out.path = str(c.path || '/', 1000);
   }
   if (c.target && typeof c.target === 'object') out.target = JSON.parse(JSON.stringify(c.target));
+  if (c.kind === 'element-style') {
+    out.styles = (Array.isArray(c.styles) ? c.styles : [])
+      .filter((x) => x && STYLE_PROP_NAMES.has(x.prop) && str(x.want, 200).trim())
+      .slice(0, 40)
+      .map((x) => ({ prop: x.prop, want: str(x.want, 200).trim(), ...(x.was ? { was: str(x.was, 200) } : {}) }));
+  }
+  if (c.kind === 'element-align') {
+    if (c.target2 && typeof c.target2 === 'object') out.target2 = JSON.parse(JSON.stringify(c.target2));
+    out.rule = ALIGN_RULES[c.rule] ? c.rule : 'left';
+    if (out.rule.startsWith('gap-')) out.value = Math.max(-5000, Math.min(5000, Number(c.value) || 0));
+  }
   if (c.stepId) out.stepId = str(c.stepId, 40);
   return out;
 }
@@ -392,6 +406,18 @@ export function describeCheck(c) {
       return `${targetLabel(c.target)} is visible`;
     case 'element-text':
       return `${targetLabel(c.target)} shows "${c.text || ''}"`;
+    case 'element-style': {
+      const rows = (c.styles || []).map((x) => `${styleLabel(x.prop).toLowerCase()} ${x.want}`);
+      const shown = rows.slice(0, 3).join(', ') + (rows.length > 3 ? ` and ${rows.length - 3} more` : '');
+      return `${targetLabel(c.target)} looks like the design${shown ? `: ${shown}` : ''}`;
+    }
+    case 'element-align': {
+      const other = targetLabel(c.target2).replace(/^The /, 'the ');
+      if (c.rule === 'gap-x' || c.rule === 'gap-y') return `${targetLabel(c.target)} is ${c.value ?? 0}px from ${other} (${c.rule === 'gap-x' ? 'side by side' : 'one above the other'})`;
+      if (c.rule === 'inside') return `${targetLabel(c.target)} stays inside ${other}`;
+      if (c.rule === 'no-overlap') return `${targetLabel(c.target)} does not overlap ${other}`;
+      return `${targetLabel(c.target)} and ${other}: ${(ALIGN_RULES[c.rule] || c.rule).toLowerCase()}`;
+    }
     case 'no-console-error':
       return c.match ? `No console error containing "${c.match}"` : 'No console errors';
     case 'request-ok':
@@ -417,6 +443,452 @@ export function targetLabel(t) {
 export function riskySteps(test) {
   const risky = /\b(pay|purchase|buy|checkout|place order|order now|delete|remove|destroy|send|transfer|withdraw|submit payment|confirm payment|unsubscribe|deactivate|close account|cancel subscription)\b/i;
   return (test?.steps || []).filter((s) => s.on && (s.kind === 'click' || s.kind === 'dblclick' || s.kind === 'submit' || s.kind === 'press') && risky.test(`${s.text} ${s.target?.name || ''} ${s.target?.text || ''}`));
+}
+
+// ---------------------------------------------------------------- design checks
+//
+// element-style: an element looks like the design. styles = [{ prop, want, was? }]: CSS property
+//   names (computed-style names; width and height are the size it is drawn at), the value from the
+//   design, and what it was when the check was made.
+// element-align: two elements line up. rule (see ALIGN_RULES), value for gaps (px).
+//
+// Values come from Figma (Dev Mode → Code → CSS, pasted whole) or are typed. Comparing allows for
+// rounding: half a pixel for sizes, two steps per color channel.
+
+/** The properties offered when checking how an element looks, in the order shown. */
+export const STYLE_PROPS = [
+  ['color', 'Text color'],
+  ['background-color', 'Background'],
+  ['font-family', 'Font'],
+  ['font-size', 'Font size'],
+  ['font-weight', 'Font weight'],
+  ['line-height', 'Line height'],
+  ['letter-spacing', 'Letter spacing'],
+  ['width', 'Width'],
+  ['height', 'Height'],
+  ['padding', 'Padding'],
+  ['margin', 'Margin'],
+  ['gap', 'Gap'],
+  ['border-width', 'Border width'],
+  ['border-color', 'Border color'],
+  ['border-radius', 'Corner radius'],
+  ['opacity', 'Opacity'],
+  ['box-shadow', 'Shadow'],
+];
+const STYLE_EXTRA = {
+  'border-style': 'Border style',
+  'text-align': 'Text align',
+  'text-transform': 'Text case',
+  'font-style': 'Font style',
+  'text-decoration-line': 'Text decoration',
+  'row-gap': 'Row gap',
+  'column-gap': 'Column gap',
+  'outline-color': 'Outline color',
+};
+const SIDES = ['top', 'right', 'bottom', 'left'];
+const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
+/** Every property a style check can hold (longhands for one side included). */
+export const STYLE_PROP_NAMES = new Set([
+  ...STYLE_PROPS.map(([p]) => p),
+  ...Object.keys(STYLE_EXTRA),
+  ...SIDES.flatMap((s) => [`padding-${s}`, `margin-${s}`, `border-${s}-width`, `border-${s}-color`, `border-${s}-style`]),
+  ...CORNERS.map((c) => `border-${c}-radius`),
+]);
+
+export function styleLabel(prop) {
+  const known = STYLE_PROPS.find(([p]) => p === prop);
+  if (known) return known[1];
+  if (STYLE_EXTRA[prop]) return STYLE_EXTRA[prop];
+  const words = prop.replace(/-/g, ' ');
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+/**
+ * Read CSS from a design tool (Figma's Dev Mode, or typed by hand) into the values a style check
+ * holds. Figma's var(--Name, #1A73E8) becomes #1A73E8; background, border and the like are split
+ * into what can be compared. Layout (display, flex…) and images are left out and listed.
+ * Returns { styles: [{ prop, want }], ignored: [names] }.
+ */
+export function parseDesignCss(text) {
+  const styles = new Map();
+  const ignored = [];
+  const src = String(text || '').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const resolveVars = (v) => {
+    let out = v;
+    // var(--Name, fallback): the fallback is the value. Innermost first.
+    for (let i = 0; i < 10 && /var\(/.test(out); i++) {
+      out = out.replace(/var\(\s*--[^,()]+(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (_, fb) => (fb === undefined ? '\u0000' : fb.trim()));
+    }
+    return out.includes('\u0000') ? null : out;
+  };
+  const set = (prop, want) => {
+    if (want !== '' && want !== null && want !== undefined) styles.set(prop, String(want).trim());
+  };
+  const isColor = (v) => /^(#[0-9a-f]{3,8}|rgba?\([^)]*\)|hsla?\([^)]*\)|transparent|white|black)$/i.test(v.trim());
+  for (const decl of src.split(/[;\n]/)) {
+    const m = /^\s*([a-zA-Z-]+)\s*:\s*(.+?)\s*$/.exec(decl);
+    if (!m) continue;
+    const prop = m[1].toLowerCase();
+    const value = resolveVars(m[2].replace(/\s*!important\s*$/i, ''));
+    if (value === null) {
+      ignored.push(prop);
+      continue;
+    }
+    if (prop === 'background' || prop === 'background-color') {
+      if (isColor(value)) set('background-color', value);
+      else ignored.push(prop); // gradients and pictures are not compared
+      continue;
+    }
+    const border = /^border(?:-(top|right|bottom|left))?$/.exec(prop);
+    if (border) {
+      const sides = border[1] ? [border[1]] : SIDES;
+      if (/^(none|0)$/i.test(value)) {
+        for (const s of sides) set(`border-${s}-width`, '0px');
+        continue;
+      }
+      for (const part of splitTop(value)) {
+        if (/^-?[\d.]+(px)?$/i.test(part)) for (const s of sides) set(`border-${s}-width`, part);
+        else if (/^(solid|dashed|dotted|double|none|hidden|groove|ridge|inset|outset)$/i.test(part)) for (const s of sides) set(`border-${s}-style`, part.toLowerCase());
+        else if (isColor(part)) for (const s of sides) set(`border-${s}-color`, part);
+      }
+      continue;
+    }
+    if (prop === 'text-decoration') {
+      const line = splitTop(value).find((p) => /^(none|underline|overline|line-through)$/i.test(p));
+      if (line) set('text-decoration-line', line.toLowerCase());
+      continue;
+    }
+    if (STYLE_PROP_NAMES.has(prop)) set(prop, value);
+    else ignored.push(prop);
+  }
+  // One value for every side: shown and checked as the shorthand.
+  for (const [base, names] of [
+    ['border-width', SIDES.map((s) => `border-${s}-width`)],
+    ['border-color', SIDES.map((s) => `border-${s}-color`)],
+    ['border-style', SIDES.map((s) => `border-${s}-style`)],
+  ]) {
+    const vals = names.map((n) => styles.get(n));
+    if (vals.every((v) => v !== undefined && v === vals[0])) {
+      for (const n of names) styles.delete(n);
+      styles.set(base, vals[0]);
+    }
+  }
+  return { styles: [...styles].map(([prop, want]) => ({ prop, want })), ignored: [...new Set(ignored)] };
+}
+
+/** Split a CSS value at top-level spaces (or commas): "0px 1px rgba(0, 0, 0, .3)" → 3 parts. */
+function splitTop(v, sep = ' ') {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of String(v)) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (depth === 0 && (sep === ' ' ? /\s/.test(ch) : ch === sep)) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+/**
+ * Compare a value the browser computed with the design's. Self-contained (no outside helpers): the
+ * Playwright export carries its source. ctx: { fontSize } in px, for line heights given as 1.5 or
+ * 150%. Returns { ok, found } with found written the way designs write it (#1A73E8, 14px).
+ */
+export function checkStyle(prop, actual, want, ctx = {}) {
+  // Sizes within half a pixel (rounding): 13px is not 14px.
+  const TOL = 0.5;
+  const fontSize = Number(ctx.fontSize) || 16;
+  const top = (v, sep) => {
+    const out = [];
+    let depth = 0;
+    let cur = '';
+    for (const ch of String(v)) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (depth === 0 && (sep ? ch === sep : /\s/.test(ch))) {
+        if (cur.trim()) out.push(cur.trim());
+        cur = '';
+      } else cur += ch;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  };
+  const NAMED = { transparent: [0, 0, 0, 0], white: [255, 255, 255, 1], black: [0, 0, 0, 1] };
+  const color = (v) => {
+    const s = String(v || '').trim().toLowerCase();
+    if (NAMED[s]) return NAMED[s];
+    let m = /^#([0-9a-f]{3,8})$/.exec(s);
+    if (m) {
+      let h = m[1];
+      if (h.length === 3 || h.length === 4) h = [...h].map((c) => c + c).join('');
+      if (h.length !== 6 && h.length !== 8) return null;
+      const n = (i) => parseInt(h.slice(i, i + 2), 16);
+      return [n(0), n(2), n(4), h.length === 8 ? n(6) / 255 : 1];
+    }
+    m = /^rgba?\(([^)]*)\)$/.exec(s);
+    if (m) {
+      const p = m[1].split(/[\s,/]+/).filter(Boolean);
+      const ch = (x) => (x.endsWith('%') ? (parseFloat(x) * 255) / 100 : parseFloat(x));
+      const a = p[3] === undefined ? 1 : p[3].endsWith('%') ? parseFloat(p[3]) / 100 : parseFloat(p[3]);
+      const out = [ch(p[0]), ch(p[1]), ch(p[2]), a];
+      return out.some((x) => Number.isNaN(x)) ? null : out;
+    }
+    return null;
+  };
+  const hex = (c) => {
+    if (!c) return '';
+    const h = c.slice(0, 3).map((x) => Math.round(x).toString(16).padStart(2, '0')).join('').toUpperCase();
+    return `#${h}${c[3] < 1 ? Math.round(c[3] * 255).toString(16).padStart(2, '0').toUpperCase() : ''}`;
+  };
+  const sameColor = (a, b) => !!a && !!b && (a[3] === 0 && b[3] === 0 ? true : a.slice(0, 3).every((x, i) => Math.abs(x - b[i]) <= 2) && Math.abs(a[3] - b[3]) <= 0.02);
+  const px = (v, base = fontSize) => {
+    const s = String(v ?? '').trim().toLowerCase();
+    if (s === '0') return 0;
+    const m = /^(-?[\d.]+)(px|rem|em)?$/.exec(s);
+    if (!m) return null;
+    const n = parseFloat(m[1]);
+    return m[2] === 'rem' ? n * 16 : m[2] === 'em' ? n * base : n;
+  };
+  const num = (n) => `${Math.round(n * 100) / 100}px`;
+  // Four sides written the short way: 12px 24px, not 12px 24px 12px 24px.
+  const short = (a) => (a.every((x) => x === a[0]) ? a[0] : a[0] === a[2] && a[1] === a[3] ? `${a[0]} ${a[1]}` : a[1] === a[3] ? `${a[0]} ${a[1]} ${a[2]}` : a.join(' '));
+  const four = (v) => {
+    const p = top(v);
+    return [p[0], p[1] ?? p[0], p[2] ?? p[0], p[3] ?? p[1] ?? p[0]];
+  };
+  const kind =
+    prop === 'border-color' ? 'colors'
+    : /color$/.test(prop) ? 'color'
+    : ['padding', 'margin', 'border-width', 'border-radius'].includes(prop) ? 'sides'
+    : prop === 'border-style' ? 'words4'
+    : prop === 'gap' ? 'gap'
+    : prop === 'line-height' ? 'line'
+    : prop === 'letter-spacing' ? 'spacing'
+    : prop === 'opacity' ? 'opacity'
+    : prop === 'font-weight' ? 'weight'
+    : prop === 'font-family' ? 'family'
+    : prop === 'box-shadow' ? 'shadow'
+    : /(width|height|size|gap|radius|^padding-|^margin-)/.test(prop) ? 'length'
+    : 'word';
+  const result = (ok, found) => ({ ok, found: String(found) });
+  switch (kind) {
+    case 'color': {
+      const a = color(actual);
+      return result(sameColor(a, color(want)), a ? hex(a) : actual);
+    }
+    case 'colors': {
+      const a = top(actual).map(color);
+      const w = top(want).map(color);
+      const a4 = [a[0], a[1] ?? a[0], a[2] ?? a[0], a[3] ?? a[1] ?? a[0]];
+      const w4 = [w[0], w[1] ?? w[0], w[2] ?? w[0], w[3] ?? w[1] ?? w[0]];
+      const shown = short(a4.map(hex));
+      return result(a4.every((c, i) => sameColor(c, w4[i])), shown);
+    }
+    case 'sides': {
+      // Corner radius may be elliptical ("8px / 4px"): compare the first part.
+      const a4 = four(String(actual).split('/')[0]).map((x) => px(x));
+      const w4 = four(String(want).split('/')[0]).map((x) => px(x));
+      const shown = short(a4.map((x) => num(x ?? 0)));
+      return result(a4.every((x, i) => x !== null && w4[i] !== null && Math.abs(x - w4[i]) <= TOL), shown);
+    }
+    case 'gap': {
+      const norm = (v) => (String(v).trim() === 'normal' ? '0px' : v);
+      const a = top(norm(actual)).map((x) => px(x));
+      const w = top(norm(want)).map((x) => px(x));
+      const a2 = [a[0], a[1] ?? a[0]];
+      const w2 = [w[0], w[1] ?? w[0]];
+      return result(a2.every((x, i) => x !== null && w2[i] !== null && Math.abs(x - w2[i]) <= TOL), a2[0] === a2[1] ? num(a2[0] ?? 0) : a2.map((x) => num(x ?? 0)).join(' '));
+    }
+    case 'length': {
+      const a = px(actual);
+      const w = px(want);
+      return result(a !== null && w !== null && Math.abs(a - w) <= TOL, a === null ? actual : num(a));
+    }
+    case 'line': {
+      const lh = (v) => {
+        const s = String(v).trim().toLowerCase();
+        if (s === 'normal') return null;
+        if (s.endsWith('%')) return (parseFloat(s) * fontSize) / 100;
+        if (/^[\d.]+$/.test(s)) return parseFloat(s) * fontSize;
+        return px(s);
+      };
+      const a = lh(actual);
+      const w = lh(want);
+      if (a === null || w === null) return result(String(actual).trim() === String(want).trim(), a === null ? actual : num(a));
+      return result(Math.abs(a - w) <= TOL, num(a));
+    }
+    case 'spacing': {
+      const sp = (v) => {
+        const s = String(v).trim().toLowerCase();
+        if (s === 'normal') return 0;
+        if (s.endsWith('%')) return (parseFloat(s) * fontSize) / 100;
+        return px(s);
+      };
+      const a = sp(actual);
+      const w = sp(want);
+      return result(a !== null && w !== null && Math.abs(a - w) <= 0.1, a === null ? actual : num(a));
+    }
+    case 'opacity': {
+      const a = parseFloat(actual);
+      const w = String(want).trim().endsWith('%') ? parseFloat(want) / 100 : parseFloat(want);
+      return result(Math.abs(a - w) <= 0.01, Math.round(a * 100) / 100);
+    }
+    case 'weight': {
+      const W = { thin: 100, hairline: 100, extralight: 200, light: 300, normal: 400, regular: 400, medium: 500, semibold: 600, bold: 700, extrabold: 800, black: 900, heavy: 900 };
+      const w8 = (v) => {
+        const s = String(v).trim().toLowerCase().replace(/[\s-]/g, '');
+        return W[s] ?? parseFloat(s);
+      };
+      return result(w8(actual) === w8(want), w8(actual));
+    }
+    case 'family': {
+      const first = (v) => top(v, ',')[0]?.replace(/^["']|["']$/g, '').trim().toLowerCase() || '';
+      return result(first(actual) === first(want), top(actual, ',')[0]?.replace(/^["']|["']$/g, '') || actual);
+    }
+    case 'shadow': {
+      const layers = (v) =>
+        String(v).trim().toLowerCase() === 'none'
+          ? []
+          : top(v, ',').map((l) => {
+              const parts = top(l);
+              const c = parts.map(color).find(Boolean) || [0, 0, 0, 1];
+              const lens = parts.filter((x) => px(x) !== null).map((x) => px(x));
+              while (lens.length < 4) lens.push(0);
+              return { c, lens, inset: parts.includes('inset') };
+            });
+      const a = layers(actual);
+      const w = layers(want);
+      const ok = a.length === w.length && a.every((l, i) => l.inset === w[i].inset && sameColor(l.c, w[i].c) && l.lens.every((x, j) => Math.abs(x - w[i].lens[j]) <= TOL));
+      const shown = a.length ? a.map((l) => `${l.inset ? 'inset ' : ''}${l.lens.map((x) => num(x)).join(' ')} ${hex(l.c)}`).join(', ') : 'none';
+      return result(ok, shown);
+    }
+    case 'words4': {
+      const a4 = four(actual);
+      const w4 = four(want);
+      return result(a4.every((x, i) => x === w4[i]), short(a4));
+    }
+    default: {
+      const norm = (v) => {
+        const s = String(v).trim().toLowerCase();
+        return prop === 'text-align' ? ({ start: 'left', end: 'right', '-webkit-left': 'left', '-webkit-right': 'right', '-webkit-center': 'center' }[s] ?? s) : s;
+      };
+      return result(norm(actual) === norm(want), actual);
+    }
+  }
+}
+
+/** How two elements line up. value: the gap in px, for the gap rules. */
+export const ALIGN_RULES = {
+  left: 'Left edges line up',
+  right: 'Right edges line up',
+  top: 'Tops line up',
+  bottom: 'Bottoms line up',
+  'center-x': 'Centered on each other (left to right)',
+  'center-y': 'Centered on each other (top to bottom)',
+  'gap-x': 'Space between them, side by side',
+  'gap-y': 'Space between them, one above the other',
+  'same-width': 'Same width',
+  'same-height': 'Same height',
+  inside: 'Stays inside it (nothing sticks out)',
+  'no-overlap': 'They do not overlap',
+};
+
+/**
+ * Do two boxes ({ left, top, width, height }) follow the rule? Self-contained (the Playwright
+ * export carries its source). Returns { ok, found } (found: what was measured, in words).
+ */
+export function checkAlign(rule, a, b, value) {
+  const TOL = 0.5;
+  const box = (r) => ({ l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height, w: r.width, h: r.height });
+  const A = box(a);
+  const B = box(b);
+  const n = (x) => `${Math.round(x * 10) / 10}px`;
+  const near = (x, y) => Math.abs(x - y) <= TOL;
+  switch (rule) {
+    case 'left':
+      return { ok: near(A.l, B.l), found: `left edges ${n(Math.abs(A.l - B.l))} apart` };
+    case 'right':
+      return { ok: near(A.r, B.r), found: `right edges ${n(Math.abs(A.r - B.r))} apart` };
+    case 'top':
+      return { ok: near(A.t, B.t), found: `tops ${n(Math.abs(A.t - B.t))} apart` };
+    case 'bottom':
+      return { ok: near(A.b, B.b), found: `bottoms ${n(Math.abs(A.b - B.b))} apart` };
+    case 'center-x': {
+      const d = Math.abs((A.l + A.r) / 2 - (B.l + B.r) / 2);
+      return { ok: d <= TOL, found: `centers ${n(d)} apart` };
+    }
+    case 'center-y': {
+      const d = Math.abs((A.t + A.b) / 2 - (B.t + B.b) / 2);
+      return { ok: d <= TOL, found: `centers ${n(d)} apart` };
+    }
+    case 'gap-x': {
+      const g = Math.max(B.l - A.r, A.l - B.r);
+      return { ok: near(g, Number(value) || 0), found: `${n(g)} apart` };
+    }
+    case 'gap-y': {
+      const g = Math.max(B.t - A.b, A.t - B.b);
+      return { ok: near(g, Number(value) || 0), found: `${n(g)} apart` };
+    }
+    case 'same-width':
+      return { ok: near(A.w, B.w), found: `${n(A.w)} and ${n(B.w)} wide` };
+    case 'same-height':
+      return { ok: near(A.h, B.h), found: `${n(A.h)} and ${n(B.h)} high` };
+    case 'inside': {
+      const out = Math.max(B.l - A.l, A.r - B.r, B.t - A.t, A.b - B.b, 0);
+      return { ok: out <= TOL, found: out <= 0 ? 'inside' : `sticks out by ${n(out)}` };
+    }
+    case 'no-overlap': {
+      const ox = Math.min(A.r, B.r) - Math.max(A.l, B.l);
+      const oy = Math.min(A.b, B.b) - Math.max(A.t, B.t);
+      const over = ox > 1 && oy > 1;
+      return { ok: !over, found: over ? `overlap by ${n(ox)} × ${n(oy)}` : 'apart' };
+    }
+    default:
+      return { ok: false, found: `unknown rule ${rule}` };
+  }
+}
+
+/**
+ * Runs in the page: what an element looks like now. Self-contained (sent to the page as is).
+ * width and height are the size it is drawn at (what a design shows), not the CSS width.
+ */
+export function readStyles(el, props) {
+  // In the replay the finder has already picked the element (an element cannot be sent to the page).
+  el = el || globalThis.__bsStyleEl;
+  if (!el) return null;
+  const cs = getComputedStyle(el);
+  const r = el.getBoundingClientRect();
+  const values = {};
+  for (const p of props) {
+    if (p === 'width') values[p] = `${Math.round(r.width * 100) / 100}px`;
+    else if (p === 'height') values[p] = `${Math.round(r.height * 100) / 100}px`;
+    else {
+      let v = cs.getPropertyValue(p);
+      // Shorthands the browser leaves empty when the sides differ: put them together.
+      if (!v && ['padding', 'margin', 'border-width', 'border-color', 'border-style'].includes(p)) {
+        const part = p.startsWith('border-') ? p.slice(7) : '';
+        v = ['top', 'right', 'bottom', 'left'].map((s) => cs.getPropertyValue(part ? `border-${s}-${part}` : `${p}-${s}`)).join(' ');
+      }
+      if (!v && p === 'border-radius') v = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map((c) => cs.getPropertyValue(`border-${c}-radius`)).join(' ');
+      values[p] = v;
+    }
+  }
+  return { values, fontSize: parseFloat(cs.fontSize) || 16, rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
+}
+
+/** The style rows of a check that do not match, worded for a report: "Background: should be #1A73E8, is #1A74E8". */
+export function styleMismatches(styles, read) {
+  const bad = [];
+  for (const s of styles || []) {
+    if (!s || !s.prop || s.want === undefined || s.want === '') continue;
+    const r = checkStyle(s.prop, read.values[s.prop] ?? '', s.want, { fontSize: read.fontSize });
+    if (!r.ok) bad.push(`${styleLabel(s.prop)}: should be ${s.want}, is ${r.found}`);
+  }
+  return bad;
 }
 
 // ---------------------------------------------------------------- Playwright
@@ -525,6 +997,10 @@ export function toPlaywright(test, { link = '' } = {}) {
   L.push('//   BASE_URL=http://localhost:3000 npx playwright test');
   L.push(`const BASE_URL = process.env.BASE_URL || ${q(base)};`);
   L.push('const at = (path: string) => new URL(path, BASE_URL).toString();');
+  // Design checks: how BugSnap reads and compares styles (sizes within half a pixel, colors within rounding).
+  const allChecks = [...checks, ...steps.filter((s) => s.kind === 'assert').map((s) => s.check || {})];
+  if (allChecks.some((c) => c.kind === 'element-style')) L.push(`const readStyles = ${readStyles.toString()};`, `const checkStyle = ${checkStyle.toString()};`);
+  if (allChecks.some((c) => c.kind === 'element-align')) L.push(`const checkAlign = ${checkAlign.toString()};`);
   L.push('');
   // Steps in tabs the recording opened (a link with target=_blank).
   const multiTab = steps.some((s) => s.tab || s.opensTab);
@@ -674,6 +1150,27 @@ function pwCheck(L, c, ind) {
       break;
     case 'element-visible':
       L.push(`${ind}await expect(${pwLocator(c.target)}).toBeVisible();`);
+      break;
+    case 'element-style': {
+      const rows = (c.styles || []).map((x) => ({ prop: x.prop, want: x.want, label: styleLabel(x.prop) }));
+      L.push(`${ind}{`);
+      L.push(`${ind}  const read = await ${pwLocator(c.target)}.evaluate(readStyles, ${JSON.stringify(rows.map((x) => x.prop))});`);
+      L.push(`${ind}  const design = ${JSON.stringify(rows)};`);
+      L.push(`${ind}  const wrong = design.flatMap((s) => {`);
+      L.push(`${ind}    const r = checkStyle(s.prop, read.values[s.prop] ?? '', s.want, { fontSize: read.fontSize });`);
+      L.push(`${ind}    return r.ok ? [] : [s.label + ': should be ' + s.want + ', is ' + r.found];`);
+      L.push(`${ind}  });`);
+      L.push(`${ind}  expect(wrong, 'looks like the design').toEqual([]);`);
+      L.push(`${ind}}`);
+      break;
+    }
+    case 'element-align':
+      L.push(`${ind}{`);
+      L.push(`${ind}  const a = await ${pwLocator(c.target)}.evaluate((el) => el.getBoundingClientRect().toJSON());`);
+      L.push(`${ind}  const b = await ${pwLocator(c.target2)}.evaluate((el) => el.getBoundingClientRect().toJSON());`);
+      L.push(`${ind}  const r = checkAlign(${q(c.rule)}, a, b, ${Number(c.value) || 0});`);
+      L.push(`${ind}  expect(r.ok, ${q(`${describeCheck(c)}: `)} + r.found).toBe(true);`);
+      L.push(`${ind}}`);
       break;
     case 'element-text':
       // Found without its text: the text is what is being checked (else "$12" could match another line).

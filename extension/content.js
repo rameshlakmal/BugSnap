@@ -804,11 +804,31 @@
     const d = describe(el);
     const what = !d.name ? `a ${d.tag} element` : d.noun === 'element' ? quoted(d.name) : `the ${quoted(d.name)} ${d.noun}`;
     const shown = clean(check.text, 80);
-    const text =
-      check.kind !== 'element-text' ? `Checks that ${what} is visible`
-      : shown === d.name ? `Checks that ${quoted(shown)} is shown`
-      : `Checks that ${what} shows ${quoted(shown)}`;
-    const extra = { check: { kind: check.kind === 'element-text' ? 'element-text' : 'element-visible', ...(check.kind === 'element-text' ? { text: String(check.text || '').slice(0, 500) } : {}) } };
+    let text;
+    let extra;
+    if (check.kind === 'element-style') {
+      // Looks like the design: [{ prop, want, was }] (overlay.js read and compared them).
+      const styles = (Array.isArray(check.styles) ? check.styles : []).slice(0, 40).map((x) => ({ prop: String(x.prop).slice(0, 40), want: String(x.want).slice(0, 200), ...(x.was ? { was: String(x.was).slice(0, 200) } : {}) }));
+      text = `Checks that ${what} looks like the design (${styles.length} value${styles.length === 1 ? '' : 's'})`;
+      extra = { check: { kind: 'element-style', styles } };
+    } else if (check.kind === 'element-align' && check.with instanceof Element) {
+      const d2 = describe(check.with);
+      const what2 = !d2.name ? `a ${d2.tag} element` : d2.noun === 'element' ? quoted(d2.name) : `the ${quoted(d2.name)} ${d2.noun}`;
+      let target2;
+      try {
+        target2 = targetOf(check.with, null);
+      } catch {
+        return false;
+      }
+      text = `Checks that ${what} lines up with ${what2} (${String(check.ruleText || check.rule)})`;
+      extra = { check: { kind: 'element-align', rule: String(check.rule), ...(Number.isFinite(check.value) ? { value: check.value } : {}), target2 } };
+    } else {
+      text =
+        check.kind !== 'element-text' ? `Checks that ${what} is visible`
+        : shown === d.name ? `Checks that ${quoted(shown)} is shown`
+        : `Checks that ${what} shows ${quoted(shown)}`;
+      extra = { check: { kind: check.kind === 'element-text' ? 'element-text' : 'element-visible', ...(check.kind === 'element-text' ? { text: String(check.text || '').slice(0, 500) } : {}) } };
+    }
     if (active) {
       action('assert', el, text, extra);
       return true;

@@ -90,7 +90,8 @@
       "resources": [
         "popup.html",
         "snap.html",
-        "review.html"
+        "review.html",
+        "lib/replay-model.js"
       ],
       "matches": [
         "http://*/*",
