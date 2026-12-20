@@ -55,7 +55,7 @@
         <!-- 2. S3 storage -->
         <section class="view" data-view="s3" hidden>
           <h1>Your storage</h1>
-          <p class="lead">BugSnap uploads recordings to a public bucket that <em>you</em> own, and puts the share player there too, so there is no website to host. File names are random, so nobody can guess a link.</p>
+          <p class="lead">Pick where your storage bucket is. <button class="info" type="button" data-tip="BugSnap saves recordings in a storage bucket that you own, together with the page that plays them, so you don’t need a website. Anyone with a link can open it, but file names are random, so nobody can guess a link."><span class="icon" data-icon="info"></span></button></p>
           <div class="choices three" role="radiogroup" aria-label="Storage provider">
             <button type="button" class="choice sm" data-provider="b2" role="radio">
               <span class="ch-icon" data-icon="hard-drives"></span>
@@ -109,7 +109,7 @@
         <!-- 2. Google app -->
         <section class="view" data-view="google" hidden>
           <h1>Your Google app</h1>
-          <p class="lead">BugSnap uploads to <em>your</em> Drive through a Google app that you own. It can only see the files it creates. Open each link, do the step, come back.</p>
+          <p class="lead">Open each link, do the step, then come back. <button class="info" type="button" data-tip="BugSnap saves to your own Google Drive through a small Google app that you create. That app can only see the files BugSnap makes, nothing else in your Drive."><span class="icon" data-icon="info"></span></button></p>
           <ol class="todo">
             <li><div><strong>Create a project</strong> named <code>BugSnap</code>.</div><a class="btn sm" target="_blank" rel="noopener" href="https://console.cloud.google.com/projectcreate"><span>Open</span><span class="icon" data-icon="arrow-square-out"></span></a></li>
             <li><div><strong>Turn on the Google Drive API</strong> (check the BugSnap project is selected at the top).</div><a class="btn sm" target="_blank" rel="noopener" href="https://console.cloud.google.com/apis/library/drive.googleapis.com"><span>Open</span><span class="icon" data-icon="arrow-square-out"></span></a></li>
@@ -131,7 +131,7 @@
         <!-- 3. Player -->
         <section class="view" data-view="player" hidden>
           <h1>Your share player</h1>
-          <p class="lead">Share links open a small player page that streams from your Drive. You host it yourself, for free, wherever you like.</p>
+          <p class="lead">Set up the page that plays your share links. <button class="info" type="button" data-tip="When someone opens a share link, a small page plays the recording straight from your Drive. You put that page online yourself, for free, wherever you like."><span class="icon" data-icon="info"></span></button></p>
           <ol class="todo">
             <li><div><strong>Create an API key</strong> (Create credentials, API key). Then edit it: API restrictions, Restrict key, tick <b>Google Drive API</b>, Save. Paste it below.</div><a class="btn sm" target="_blank" rel="noopener" href="https://console.cloud.google.com/apis/credentials"><span>Open</span><span class="icon" data-icon="arrow-square-out"></span></a></li>
           </ol>

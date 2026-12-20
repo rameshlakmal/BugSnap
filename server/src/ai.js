@@ -497,7 +497,7 @@ function buildPrompt(c) {
   lines.push(`${c.capture === 'screenshot' ? 'Screenshot' : 'Recording'} link: ${c.link}`);
   lines.push(`Page title at start: ${c.title || 'unknown'}`);
   lines.push(`Start URL: ${c.startUrl || 'unknown'}`);
-  lines.push(c.capture === 'screenshot' ? (c.source === 'pasted' ? 'Capture: an image pasted from elsewhere (e.g. Snipping Tool), with annotations; no page address, steps or logs' : 'Capture: annotated screenshot of the visible page (no steps or logs are captured for screenshots)') : `Capture: ${c.mode === 'desktop' ? 'screen recording' : 'browser tab recording'}; duration ${c.duration}`);
+  lines.push(c.capture === 'screenshot' ? (c.source === 'pasted' ? 'Capture: an image pasted from elsewhere (e.g. Snipping Tool), with annotations; no page address, steps or logs' : 'Capture: annotated screenshot of the visible page (no steps or logs are captured for screenshots)') : `Capture: ${c.mode === 'desktop' ? 'screen recording' : c.mode === 'phone' ? 'recording of a web page in a browser on an Android phone (taps, not clicks)' : c.mode === 'phone-screen' ? 'whole-screen recording of an Android phone (taps, not clicks)' : 'browser tab recording'}; duration ${c.duration}`);
   lines.push(`Environment: ${c.env}`);
   lines.push('');
   lines.push('Captured steps (time, action):');
@@ -562,7 +562,7 @@ export function reportContext({ record, events, link, description, kind }) {
     startUrl: meta.startUrl,
     mode: meta.mode,
     duration: record.durationMs ? t(Math.round(record.durationMs / 1000)) : 'unknown',
-    env: [env.browser, env.os || meta.platform?.os, `window ${size(meta.window)}`, `viewport ${size(meta.viewport)}`, env.timeZone].filter(Boolean).join(', '),
+    env: [env.browser, env.device, env.os || meta.platform?.os, `window ${size(meta.window)}`, `viewport ${size(meta.viewport)}`, env.timeZone].filter(Boolean).join(', '),
     steps,
     notes: describeNotes(record.notes),
     console: consoleLines,

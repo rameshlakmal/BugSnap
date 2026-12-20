@@ -16,6 +16,7 @@
       <nav class="nav" aria-label="Settings sections">
         <a href="#general" class="on"><span class="icon" data-icon="user"></span>General</a>
         <a href="#server"><span class="icon" data-icon="globe-simple"></span>Server</a>
+        <a href="#phone"><span class="icon" data-icon="device-mobile"></span>Phone<span class="badge" id="navPhone"></span></a>
         <a href="#drive"><span class="icon" data-icon="cloud-check"></span>Sharing<span class="badge" id="navDrive"></span></a>
         <a href="#ai"><span class="icon" data-icon="sparkle"></span>AI reports<span class="badge" id="navAi"></span></a>
         <a href="#github"><span class="icon" data-icon="github-logo"></span>GitHub<span class="badge" id="navGh"></span></a>
@@ -38,14 +39,13 @@
         <!-- General -->
         <section class="sec" id="general">
           <h2>General</h2>
-          <p class="lead">How you appear on recordings and screenshots.</p>
           <div class="card">
             <label class="row">
-              <span class="row-text"><strong>Your name</strong><small>Shown as the author on what you record.</small></span>
+              <span class="row-text"><strong>Your name <button class="info" type="button" data-tip="Shown on your bug reports as the person who found the bug."><span class="icon" data-icon="info"></span></button></strong></span>
               <input class="input" id="reporterName" type="text" autocomplete="name" placeholder="e.g. Jane" />
             </label>
             <div class="row">
-              <span class="row-text"><strong>Appearance</strong><small>Light, dark, or the same as Windows.</small></span>
+              <span class="row-text"><strong>Appearance</strong></span>
               <div class="theme-seg" role="radiogroup" aria-label="Appearance">
                 <button type="button" role="radio" data-theme-set="system"><span class="icon" data-icon="monitor"></span>System</button>
                 <button type="button" role="radio" data-theme-set="light"><span class="icon" data-icon="sun"></span>Light</button>
@@ -53,7 +53,7 @@
               </div>
             </div>
             <label class="row" for="captureLocation">
-              <span class="row-text"><strong>Save my location</strong><small>Adds your approximate location to the recording details.</small></span>
+              <span class="row-text"><strong>Save my location <button class="info" type="button" data-tip="Adds your rough location (city and country) to the bug details. Useful when a bug only happens in some countries."><span class="icon" data-icon="info"></span></button></strong></span>
               <span class="switch"><input id="captureLocation" type="checkbox" /></span>
             </label>
           </div>
@@ -61,15 +61,14 @@
 
         <!-- Server -->
         <section class="sec" id="server">
-          <h2>Server</h2>
-          <p class="lead">Where recordings are saved and processed. Usually this computer.</p>
+          <h2>Server <button class="info" type="button" data-tip="The BugSnap program that saves and prepares your recordings. It normally runs on this computer."><span class="icon" data-icon="info"></span></button></h2>
           <div class="card">
             <label class="row">
-              <span class="row-text"><strong>Server address</strong><small>Default: http://localhost:4800</small></span>
+              <span class="row-text"><strong>Server address <button class="info" type="button" data-tip="Keep http://localhost:4800 unless BugSnap runs on a different computer."><span class="icon" data-icon="info"></span></button></strong></span>
               <input class="input" id="serverUrl" type="url" placeholder="http://localhost:4800" spellcheck="false" />
             </label>
             <label class="row">
-              <span class="row-text"><strong>Access key</strong><small>For a hosted server: your personal key (starts with bsk_).</small></span>
+              <span class="row-text"><strong>Access key <button class="info" type="button" data-tip="Only needed when BugSnap runs on an online server. Ask the person who runs it for your key. It starts with bsk_. Leave empty for this computer."><span class="icon" data-icon="info"></span></button></strong></span>
               <input class="input" id="uploadToken" type="password" autocomplete="off" spellcheck="false" placeholder="bsk_…" />
             </label>
             <div class="row">
@@ -79,10 +78,15 @@
           </div>
         </section>
 
+        <!-- Android phone over Wi-Fi -->
+        <section class="sec needs-server" id="phone">
+          <h2>Phone <button class="info" type="button" data-tip="Record bugs on an Android phone (Android 11 or newer) in Chrome. Network, console and taps are saved just like on this computer. The phone and this computer must be on the same Wi-Fi. BugSnap downloads Google’s free phone tools (about 7 MB) the first time."><span class="icon" data-icon="info"></span></button></h2>
+          <div class="card" id="phoneCard"><div class="row"><span class="row-text"><small>Checking…</small></span></div></div>
+        </section>
+
         <!-- Google Drive -->
         <section class="sec needs-server" id="drive">
-          <h2>Sharing</h2>
-          <p class="lead" id="driveLead">Shares recordings and screenshots by link. Files go to a BugSnap folder in your Drive.</p>
+          <h2>Sharing <button class="info" type="button" id="driveLead" data-tip="Lets you share bugs with a link. Files are saved in a BugSnap folder in your Google Drive."><span class="icon" data-icon="info"></span></button></h2>
           <div class="card">
             <div class="head">
               <span class="glyph" id="driveGlyph"><svg viewBox="0 0 87.3 78" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0-1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg></span>
@@ -94,7 +98,7 @@
               <dt>Share links open</dt><dd id="driveViewer"></dd>
             </dl>
             <label class="row" for="shareBodies" id="shareBodiesRow" hidden>
-              <span class="row-text"><strong>Include request and response data in share links</strong><small>API data can hold real user details. When off, people with the link still see every request, without its contents.</small></span>
+              <span class="row-text"><strong>Show API data in share links <button class="info" type="button" data-tip="Requests and responses can contain real customer details. When this is off, people with the link still see the list of requests, but not what was sent or received."><span class="icon" data-icon="info"></span></button></strong></span>
               <span class="switch"><input id="shareBodies" type="checkbox" /></span>
             </label>
             <p class="note" id="driveHelp" hidden></p>
@@ -104,16 +108,14 @@
 
         <!-- AI reports -->
         <section class="sec needs-server" id="ai">
-          <h2>AI reports</h2>
-          <p class="lead">Who writes bug reports from your description and the recording. Pick one.</p>
+          <h2>AI reports <button class="info" type="button" data-tip="Pick the AI that turns your notes and the recording into a written bug report."><span class="icon" data-icon="info"></span></button></h2>
           <div class="providers" id="providers" role="radiogroup" aria-label="AI provider"></div>
           <div class="card provider-panel" id="providerPanel"></div>
         </section>
 
         <!-- GitHub -->
         <section class="sec needs-server" id="github">
-          <h2>GitHub issues</h2>
-          <p class="lead">Create issues from recordings and screenshots in one click.</p>
+          <h2>GitHub issues <button class="info" type="button" data-tip="Turn a recording or screenshot into a GitHub issue in one click."><span class="icon" data-icon="info"></span></button></h2>
           <div class="card">
             <div class="head">
               <span class="glyph"><span class="icon big" data-icon="github-logo"></span></span>
@@ -128,11 +130,11 @@
               <li>Generate it and paste it below.</li>
             </ol>
             <label class="row">
-              <span class="row-text"><strong>Token</strong><small id="ghTokenHelp">Stored only on the computer running the server.</small></span>
+              <span class="row-text"><strong>Token <button class="info" type="button" data-tip="Saved only on the computer that runs BugSnap. It is never put in share links."><span class="icon" data-icon="info"></span></button></strong></span>
               <span class="inline"><input class="input" id="ghToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_… or ghp_…" /><button class="btn sm primary" id="ghSave">Save</button></span>
             </label>
             <label class="row" id="ghRepoRow" hidden>
-              <span class="row-text"><strong>Default repository</strong><small>Pre-selected when you send an issue.</small></span>
+              <span class="row-text"><strong>Default repository <button class="info" type="button" data-tip="Picked for you each time you create an issue. You can still change it there."><span class="icon" data-icon="info"></span></button></strong></span>
               <select class="input" id="ghDefault"></select>
             </label>
             <div class="actions"><button class="btn ghost sm" id="ghRemove" hidden>Disconnect GitHub</button></div>
@@ -141,15 +143,13 @@
 
         <!-- Jira, GitLab, Slack, Notion -->
         <section class="sec needs-server" id="tools">
-          <h2>More tools</h2>
-          <p class="lead">Send recordings and screenshots to Jira, GitLab, Slack or Notion. Each takes about a minute: make a token, paste it here.</p>
+          <h2>More tools <button class="info" type="button" data-tip="Send bugs to Jira, GitLab, Slack or Notion. Each takes about a minute: create a token in that tool and paste it here."><span class="icon" data-icon="info"></span></button></h2>
           <div class="tool-cards" id="toolCards"></div>
         </section>
 
         <!-- Shortcuts -->
         <section class="sec" id="shortcuts">
-          <h2>Keyboard shortcuts</h2>
-          <p class="lead">Work on any website. Change them in your browser's shortcut settings.</p>
+          <h2>Keyboard shortcuts <button class="info" type="button" data-tip="They work on any website. To change them, use the button below. It opens your browser's shortcut page."><span class="icon" data-icon="info"></span></button></h2>
           <div class="card">
             <div id="shortcutList"></div>
             <div class="actions"><button class="btn sm" id="editShortcuts"><span class="icon" data-icon="keyboard"></span><span>Change shortcuts</span></button></div>
@@ -168,7 +168,7 @@
               <button class="btn sm primary" id="updateNow" hidden><span class="icon" data-icon="download-simple"></span><span>Update now</span></button>
             </div>
             <div class="update-notes" id="updateNotes" hidden></div>
-            <div class="row"><span class="row-text"><strong>Recordings</strong><small>Everything you recorded or captured.</small></span><button class="btn sm" id="openLibrary2">Open</button></div>
+            <div class="row"><span class="row-text"><strong>Recordings</strong></span><button class="btn sm" id="openLibrary2">Open</button></div>
           </div>
         </section>
       </main>

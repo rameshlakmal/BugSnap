@@ -42,6 +42,16 @@ A small control bar sits at the bottom of the page while you record: countdown, 
 
 <p align="center"><img src="docs/images/control-bar.png" alt="Recording control bar: starting, countdown, recording and paused states" width="420" /></p>
 
+### 📱 Record on an Android phone, over Wi-Fi
+
+Test on a real phone and still get the network requests, console and steps. Pair the phone once in **Settings → Phone** by scanning a QR code (Android 11+, Wireless debugging, same Wi-Fi as your computer; BugSnap downloads Google's phone tools the first time). After that, every website you open in Chrome on the phone shows a small BugSnap button:
+
+- **Record this page**: a smooth video of the page, no time limit.
+- **Record whole screen**: everything on the phone, including the keyboard and other apps, up to 3 minutes.
+- **Screenshot**.
+
+When you stop, the recording opens on your computer, ready for the report. No cable, nothing added to the website. iPhones aren't supported.
+
 ### 🪄 Share or report, right after you capture
 
 As soon as a recording or screenshot is done, a large dialog opens over the page:

@@ -1,4 +1,6 @@
 // Tooltips for any element with data-tip="Label" (and optional data-kbd="Alt+Shift+P").
+// An (i) button (class="info" data-tip="Longer explanation") also opens on click or tap and
+// stays open until the next click anywhere, so explanations work on touch screens too.
 // One floating bubble per page, shown after a short hover delay or at once on keyboard focus,
 // placed below the element (above when there is no room, or beside it with data-tip-side="right")
 // and kept inside the window.
@@ -10,6 +12,8 @@
   let tip;
   let timer;
   let current;
+  let pinned = null; // an (i) bubble opened by click or tap
+  let downPinned = null;
 
   function bubble() {
     if (tip) return tip;
@@ -27,6 +31,7 @@
     if (!text || el.getAttribute('aria-expanded') === 'true') return;
     const t = bubble();
     t.replaceChildren(document.createTextNode(text));
+    t.classList.toggle('wide', el.classList.contains('info'));
     const kbd = el.getAttribute('data-kbd');
     if (kbd) {
       const k = document.createElement('span');
@@ -60,26 +65,45 @@
     tip?.classList.remove('on');
     current?.removeAttribute('aria-describedby');
     current = null;
+    pinned = null;
   }
 
   const target = (e) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
 
   document.addEventListener('pointerover', (e) => {
     const el = target(e);
-    if (el === current) return;
+    if (el === current || (pinned && !el)) return; // a clicked-open (i) stays until the next click
     hide();
     if (el && e.pointerType !== 'touch') timer = setTimeout(() => show(el), 380);
   });
   document.addEventListener('pointerout', (e) => {
     const el = target(e);
-    if (el && !el.contains(e.relatedTarget)) hide();
+    if (el && el !== pinned && !el.contains(e.relatedTarget)) hide();
   });
   document.addEventListener('focusin', (e) => {
     const el = target(e);
     if (el && el.matches(':focus-visible')) show(el);
   });
-  document.addEventListener('focusout', hide);
-  document.addEventListener('pointerdown', hide, true);
+  document.addEventListener('focusout', (e) => {
+    if (e.target !== pinned) hide();
+  });
+  document.addEventListener('pointerdown', () => {
+    downPinned = pinned;
+    hide();
+  }, true);
+  // Click or tap on (i): open and keep open; a second click on the same (i) closes it.
+  document.addEventListener('click', (e) => {
+    const el = e.target instanceof Element ? e.target.closest('.info[data-tip]') : null;
+    const was = downPinned;
+    downPinned = null;
+    if (!el) return;
+    e.preventDefault(); // inside a <label>: don't toggle its switch or focus its field
+    e.stopPropagation();
+    if (was === el) return;
+    clearTimeout(timer);
+    show(el);
+    pinned = el;
+  });
   document.addEventListener('keydown', (e) => e.key === 'Escape' && hide());
   window.addEventListener('scroll', hide, true);
   window.addEventListener('blur', hide);

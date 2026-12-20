@@ -38,6 +38,7 @@ jobs:
       - run: node test/update-test.js
       - run: node test/notes-test.js
       - run: node test/replay-test.js
+      - run: node test/phone-test.js
       - run: node test/s3-mock.js
       - run: PORT=4816 node test/s3-e2e.js
       - name: Server log

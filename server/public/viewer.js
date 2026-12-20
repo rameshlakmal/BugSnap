@@ -1286,10 +1286,11 @@ function renderInfo() {
     ['GitHub issue', rec.github?.length ? [icon('github-logo'), ...rec.github.map((g, i) => [i ? ', ' : '', link(g.url, `#${g.number}`)]).flat()] : undefined],
     ['From recording', rec.fromRecordingInfo ? [icon('video-camera'), link(atTime(rec.fromRecordingInfo.viewerUrl, rec.fromRecordingInfo.at), `${rec.fromRecordingInfo.title} at ${fmt(rec.fromRecordingInfo.at)}`)] : undefined],
     ['Frames', rec.frameShots?.length ? [icon('camera'), ...rec.frameShots.map((f, i) => [i ? ', ' : '', link(f.viewerUrl, fmt(f.at))]).flat()] : undefined],
-    ['Type', isShot() ? `Screenshot${rec.image?.width ? ` (${rec.image.width} × ${rec.image.height})` : ''}` : meta.mode === 'desktop' ? `Screen (${{ monitor: 'entire screen', window: 'window', browser: 'browser tab' }[env.displaySurface] || 'screen'})` : 'Browser tab'],
+    ['Type', isShot() ? `${meta.mode === 'phone' ? 'Phone screenshot' : 'Screenshot'}${rec.image?.width ? ` (${rec.image.width} × ${rec.image.height})` : ''}` : meta.mode === 'phone' ? 'Phone (this page)' : meta.mode === 'phone-screen' ? 'Phone (whole screen)' : meta.mode === 'desktop' ? `Screen (${{ monitor: 'entire screen', window: 'window', browser: 'browser tab' }[env.displaySurface] || 'screen'})` : 'Browser tab'],
     ['Location', loc && loc.latitude !== undefined
       ? [icon('map-pin'), link(`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}#map=14/${loc.latitude}/${loc.longitude}`, `${loc.latitude.toFixed(3)}, ${loc.longitude.toFixed(3)}`)]
       : loc?.error ? 'Not available' : undefined],
+    ['Device', env.device ? [icon('device-mobile'), env.device] : undefined],
     ['OS', env.os || meta.platform?.os ? [icon(osIcon(env.os || meta.platform?.os)), [env.os || meta.platform?.os, env.architecture].filter(Boolean).join(' · ')] : undefined],
     ['Browser', env.browser ? [icon('google-chrome-logo'), env.browser] : undefined],
     ['Window size', size(meta.window)],
@@ -1649,7 +1650,7 @@ function buildReport() {
     '',
     '## Preconditions',
     `- Start on: ${meta.startUrl || 'unknown'}`,
-    `- ${env.browser || 'Unknown browser'} on ${env.os || meta.platform?.os || 'unknown OS'}${meta.window?.width ? `, window ${size(meta.window)}` : ''}${meta.viewport?.width ? `, viewport ${size(meta.viewport)}` : ''}`,
+    `- ${env.browser || 'Unknown browser'} on ${env.device ? `${env.device}, ` : ''}${env.os || meta.platform?.os || 'unknown OS'}${meta.window?.width ? `, window ${size(meta.window)}` : ''}${meta.viewport?.width ? `, viewport ${size(meta.viewport)}` : ''}`,
     '',
     '## Steps to reproduce',
     ...(steps.length ? steps.map((e, i) => `${i + 1}. ${e.text}`) : isShot() ? [`1. Go to ${meta.startUrl || 'the page'}`, '2. _Describe what to do to see the problem._'] : ['1. _No steps captured_']),
@@ -1742,6 +1743,8 @@ video.addEventListener('volumechange', () => {
   $('muteBtn').dataset.tip = video.muted ? 'Unmute' : 'Mute';
 });
 video.addEventListener('loadedmetadata', () => {
+  // Phone recordings are taller than wide: a taller frame, the whole picture visible.
+  $('stage').classList.toggle('tall', video.videoHeight > video.videoWidth);
   // An unprocessed WebM reports Infinity; seeking far forces Chrome to compute the duration.
   if (!Number.isFinite(video.duration)) {
     const restore = () => {

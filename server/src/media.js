@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 // A broken or hostile file must not keep ffmpeg busy forever.
 const RUN_LIMIT_MS = 20 * 60 * 1000;
 
-function run(cmd, args) {
+export function run(cmd, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let stderr = '';
@@ -101,4 +101,28 @@ export async function processVideo({ ffmpegPath, rawPath, outPath, posterPath })
     /* very short clips may have no frame at 0.5s; poster is optional */
   }
   return { remuxed: true, poster };
+}
+
+/** 'pc' (full range), 'tv' (normal range) or '' when ffmpeg doesn't say. */
+export function videoColorRange(ffmpegPath, videoPath) {
+  return new Promise((resolve) => {
+    const child = spawn(ffmpegPath, ['-hide_banner', ...WEBM_IN, '-i', videoPath], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let stderr = '';
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', () => resolve(''));
+    child.on('close', () => resolve(/Video:.*?\((pc|tv)\b/.exec(stderr)?.[1] || ''));
+  });
+}
+
+/**
+ * Chrome won't decode VP9 tagged full-range (phone videos made from JPEG pictures were).
+ * Re-encode such a video in normal range.
+ */
+export async function toNormalRange({ ffmpegPath, inPath, outPath }) {
+  await run(ffmpegPath, [
+    '-hide_banner', '-loglevel', 'error', '-y', ...WEBM_IN, '-i', inPath, '-an',
+    '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv',
+    '-c:v', 'libvpx-vp9', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1', '-crf', '32', '-b:v', '0',
+    '-cues_to_front', '1', '-f', 'webm', outPath,
+  ]);
 }

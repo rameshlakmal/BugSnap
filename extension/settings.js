@@ -29,6 +29,8 @@ const icon = (name) => {
   s.innerHTML = I[name] || '';
   return s;
 };
+// An (i) button; lib/tooltip.js opens its text on hover, click or tap.
+const info = (text) => h('button', { class: 'info', type: 'button', 'data-tip': text }, icon('info'));
 
 let toastTimer;
 function toast(text, ok = true) {
@@ -80,7 +82,11 @@ function debounce(fn, ms) {
   };
 }
 
-$('reporterName').addEventListener('input', debounce(() => savePrefs({ reporterName: $('reporterName').value.trim() }), 600));
+$('reporterName').addEventListener('input', debounce(() => {
+  savePrefs({ reporterName: $('reporterName').value.trim() });
+  // Phone recordings are made by the server: it needs the name too.
+  api('PUT', '/api/phone/prefs', { reporter: $('reporterName').value.trim() }).catch(() => {});
+}, 600));
 $('shareBodies').addEventListener('change', async () => {
   const box = $('shareBodies');
   box.disabled = true;
@@ -167,9 +173,9 @@ async function loadDrive() {
     $('shareBodies').checked = d.shareBodies === true;
     const s3 = d.provider === 's3';
     $('driveTitle').textContent = s3 ? 'Cloud storage (S3)' : 'Google Drive';
-    $('driveLead').textContent = s3
-      ? 'Shares recordings and screenshots by link. Files and the share player go to your own bucket.'
-      : 'Shares recordings and screenshots by link. Files go to a BugSnap folder in your Drive.';
+    $('driveLead').dataset.tip = s3
+      ? 'Lets you share bugs with a link. Files, and the page that plays them, are saved in your own storage bucket.'
+      : 'Lets you share bugs with a link. Files are saved in a BugSnap folder in your Google Drive.';
     if (s3) $('driveGlyph').replaceChildren(icon('cloud-check'));
     else $('driveGlyph').innerHTML = driveGlyph;
     $('driveFolderLabel').textContent = s3 ? 'Bucket' : 'Folder';
@@ -347,7 +353,7 @@ function renderPanel(id) {
       }
     });
     rows.push(h('div', { class: 'row' },
-      h('span', { class: 'row-text' }, h('strong', {}, 'API key'), h('small', {}, 'Stored only on the computer running the server. ', p.keyUrl ? h('a', { class: 'linkish', href: p.keyUrl, target: '_blank', rel: 'noopener' }, 'Get a key') : '')),
+      h('span', { class: 'row-text' }, h('strong', {}, 'API key ', info('Saved only on the computer that runs BugSnap. It is never put in share links.')), p.keyUrl ? h('small', {}, h('a', { class: 'linkish', href: p.keyUrl, target: '_blank', rel: 'noopener' }, 'Get a key')) : ''),
       h('span', { class: 'inline' }, input, save)));
     if (p.hasKey && !p.keyFromEnv) {
       rows.push(h('div', { class: 'actions' }, h('button', {
@@ -374,7 +380,7 @@ function renderPanel(id) {
         result(out, err.message, 'bad');
       }
     });
-    rows.push(h('label', { class: 'row' }, h('span', { class: 'row-text' }, h('strong', {}, 'Ollama address'), h('small', {}, 'Install from ', h('a', { class: 'linkish', href: 'https://ollama.com/download', target: '_blank', rel: 'noopener' }, 'ollama.com'), ', then run e.g. "ollama pull llama3.3".')), url));
+    rows.push(h('label', { class: 'row' }, h('span', { class: 'row-text' }, h('strong', {}, 'Ollama address ', info('Install Ollama, then download a model. For example, run this in a terminal: ollama pull llama3.3')), h('small', {}, h('a', { class: 'linkish', href: 'https://ollama.com/download', target: '_blank', rel: 'noopener' }, 'Get Ollama'))), url));
   }
 
   if (id !== 'claude-code') {
@@ -391,7 +397,7 @@ function renderPanel(id) {
       }
     });
     const canList = id === 'anthropic' || id === 'ollama' || p.hasKey;
-    rows.push(h('label', { class: 'row' }, h('span', { class: 'row-text' }, h('strong', {}, 'Model'), h('small', {}, canList ? 'The models your key can use, best picks first.' : 'Save a key to see the models.')), h('span', { class: 'inline' }, select, refresh)));
+    rows.push(h('label', { class: 'row' }, h('span', { class: 'row-text' }, h('strong', {}, 'Model ', canList ? info('The models your key can use. The best ones are at the top.') : ''), canList ? '' : h('small', {}, 'Save a key first to see the models.')), h('span', { class: 'inline' }, select, refresh)));
     fillModels(select, id, p.model);
     if (canList && !p.fixedModels) loadModels(id);
   }
@@ -441,6 +447,130 @@ async function loadModels(id, force = false) {
   }
   const select = $('modelSelect');
   if (select && (shownProvider || ai.provider) === id) fillModels(select, id, ai.providers[id].model);
+}
+
+// ---------------------------------------------------------------- Phone (Android over Wi-Fi)
+
+let phone = null;
+let phoneTimer = null;
+let phoneBusy = false;
+let phoneSentName = false;
+
+async function loadPhone() {
+  clearTimeout(phoneTimer);
+  try {
+    phone = await api('GET', '/api/phone');
+  } catch (err) {
+    $('phoneCard').replaceChildren(h('p', { class: 'note bad' }, err.message));
+    return;
+  }
+  if (!phoneSentName) {
+    phoneSentName = true;
+    // The server makes phone recordings: it needs your name, and this extension's id so phone
+    // screenshots can open in the screenshot editor.
+    api('PUT', '/api/phone/prefs', { reporter: prefs.reporterName || '', extensionId: chrome.runtime.id }).catch(() => {});
+  }
+  // Keep the card fresh: often while pairing, now and then otherwise.
+  const busy = phone.tools.installing || ['waiting', 'pairing', 'connecting'].includes(phone.pairing?.status);
+  if (!phoneBusy) renderPhone();
+  phoneTimer = setTimeout(() => !document.hidden && !document.body.classList.contains('offline') ? loadPhone() : (phoneTimer = setTimeout(loadPhone, 3000)), busy ? 1500 : 4000);
+}
+
+async function phoneAction(fn, busyText) {
+  phoneBusy = true;
+  if (busyText) {
+    $('phoneCard').querySelectorAll('button').forEach((b) => (b.disabled = true));
+    toast(busyText);
+  }
+  try {
+    phone = await fn();
+  } catch (err) {
+    toast(err.message, false);
+  }
+  phoneBusy = false;
+  renderPhone();
+  loadPhone();
+}
+
+function renderPhone() {
+  const st = phone;
+  const card = $('phoneCard');
+  const devices = st.devices || [];
+  const pairing = st.pairing;
+  const waiting = ['waiting', 'pairing', 'connecting'].includes(pairing?.status);
+  navBadge('navPhone', devices.length ? 'ok' : '');
+  const pill = h('span', { class: 'pill' });
+  setPill(pill, devices.length ? 'Connected' : waiting ? 'Pairing…' : st.enabled ? 'Not connected' : 'Not set up', devices.length ? 'ok' : waiting ? 'warn' : '');
+  const glyph = h('span', { class: 'glyph' }, icon('device-mobile'));
+  const sub = devices.length ? `${devices.length === 1 ? devices[0].name : `${devices.length} phones`} on Wi-Fi` : st.enabled ? 'No phone connected right now.' : 'Record bugs on an Android phone, over Wi-Fi.';
+  const parts = [h('div', { class: 'head' }, glyph, h('span', { class: 'row-text' }, h('strong', {}, 'Android phone'), h('small', {}, sub)), pill)];
+
+  for (const d of devices) {
+    const b = d.browsers[0];
+    const recording = st.recording?.serial === d.serial;
+    const what = [d.android && `Android ${d.android}`, ...d.browsers.map((x) => `${x.name}${x.tabs ? ` · ${x.tabs} tab${x.tabs === 1 ? '' : 's'} open` : ''}`)].filter(Boolean).join(' · ');
+    parts.push(h('div', { class: 'row phone-dev' },
+      h('span', { class: 'row-text' },
+        h('strong', {}, h('span', { class: `live${recording ? ' rec' : ''}` }), d.name, recording ? ' · recording' : ''),
+        h('small', {}, what || (b ? '' : 'Open Chrome on the phone.'))),
+      h('button', { class: 'btn ghost sm', type: 'button', onclick: () => phoneAction(() => api('DELETE', `/api/phone/devices/${encodeURIComponent(d.serial)}`)) }, 'Disconnect')));
+  }
+  if (devices.length) {
+    parts.push(h('p', { class: 'note' }, 'Open any website in Chrome on the phone. Tap the BugSnap button on the page to record or take a screenshot. Recordings open here when you stop.'));
+  }
+
+  if (waiting && pairing.kind === 'qr') {
+    const qr = h('div', { class: 'phone-qr' });
+    qr.innerHTML = pairing.svg || '';
+    const label = { waiting: 'Waiting for the phone…', pairing: 'Pairing…', connecting: 'Connecting…' }[pairing.status];
+    parts.push(h('div', { class: 'phone-pair' }, qr, h('div', {},
+      h('ol', { class: 'steps' },
+        h('li', {}, 'On the phone, open ', h('b', {}, 'Wireless debugging'), '.'),
+        h('li', {}, 'Tap ', h('b', {}, 'Pair device with QR code'), '.'),
+        h('li', {}, 'Scan this code.')),
+      h('div', { class: 'phone-wait' }, h('span', { class: 'spin' }), label))));
+    parts.push(h('div', { class: 'actions' }, h('button', { class: 'btn ghost sm', type: 'button', onclick: () => phoneAction(() => api('POST', '/api/phone/pair/cancel')) }, 'Cancel')));
+  } else if (waiting) {
+    parts.push(h('div', { class: 'row' }, h('span', { class: 'row-text' }, h('strong', { class: 'phone-wait' }, h('span', { class: 'spin' }), 'Pairing…'))));
+  } else {
+    if (pairing?.status === 'failed') parts.push(h('p', { class: 'note bad' }, pairing.message));
+    if (pairing?.status === 'done' && !devices.length) parts.push(h('p', { class: 'note ok' }, pairing.message));
+    if (!devices.length) {
+      parts.push(h('ol', { class: 'steps' },
+        h('li', {}, 'On the phone, open ', h('b', {}, 'Settings → About phone'), ' and tap ', h('b', {}, 'Build number'), ' 7 times. ', info('This turns on Developer options. On Samsung phones, Build number is under About phone → Software information. You only do this once.')),
+        h('li', {}, 'Put the phone on the same Wi-Fi as this computer.'),
+        h('li', {}, 'Open ', h('b', {}, 'Settings → System → Developer options'), ' and turn on ', h('b', {}, 'Wireless debugging'), '. ', info('If you can’t find it, search Settings for “Wireless debugging”. It needs Android 11 or newer.')),
+        h('li', {}, 'Press ', h('b', {}, 'Show QR code'), ' below and scan it from the phone.')));
+    }
+    const qrBtn = h('button', { class: `btn sm${devices.length ? '' : ' primary'}`, type: 'button', onclick: () => phoneAction(() => api('POST', '/api/phone/pair/qr'), st.tools.installed ? '' : 'Downloading the phone tools…') }, icon('qr-code'), devices.length ? 'Pair another phone' : 'Show QR code');
+    parts.push(h('div', { class: 'actions' }, qrBtn));
+
+    // Other ways in: the 6-digit code, or an address (when Wi-Fi discovery is blocked).
+    const code = h('input', { class: 'input', id: 'phoneCode', inputmode: 'numeric', maxlength: '6', placeholder: '123456', autocomplete: 'off' });
+    const addr = h('input', { class: 'input', id: 'phoneAddr', placeholder: '192.168.1.23:37099', spellcheck: 'false', autocomplete: 'off' });
+    const conn = h('input', { class: 'input', id: 'phoneConn', placeholder: '192.168.1.23:41235', spellcheck: 'false', autocomplete: 'off' });
+    parts.push(h('details', { class: 'phone-more' }, h('summary', {}, 'Other ways to connect'),
+      h('div', { class: 'tool-fields' },
+        h('label', { class: 'tool-field', for: 'phoneCode' }, h('span', { class: 'tool-label' }, 'Pairing code', info('On the phone: Wireless debugging → Pair device with pairing code. Type the 6-digit code it shows.')), code),
+        h('label', { class: 'tool-field', for: 'phoneAddr' }, h('span', { class: 'tool-label' }, 'IP address and port', info('Only if BugSnap can’t find the phone by itself. It is shown under the code on the phone.')), addr),
+        h('div', { class: 'tool-field' }, h('span', { class: 'tool-label' }, '\u00a0'), h('button', { class: 'btn sm', type: 'button', onclick: () => phoneAction(() => api('POST', '/api/phone/pair/code', { code: code.value.trim(), address: addr.value.trim() }), 'Pairing…') }, 'Pair'))),
+      h('div', { class: 'tool-fields' },
+        h('label', { class: 'tool-field', for: 'phoneConn' }, h('span', { class: 'tool-label' }, 'Connect a paired phone', info('Already paired, but it doesn’t connect by itself? Type the IP address and port shown at the top of Wireless debugging on the phone.')), conn),
+        h('div', { class: 'tool-field' }, h('span', { class: 'tool-label' }, '\u00a0'), h('button', { class: 'btn sm', type: 'button', onclick: () => phoneAction(() => api('POST', '/api/phone/connect', { address: conn.value.trim() }), 'Connecting…') }, 'Connect')))));
+  }
+
+  if (st.enabled) {
+    const sw = (key, label, tip) => {
+      const input = h('input', { type: 'checkbox', id: `phone-${key}` });
+      input.checked = st.prefs[key];
+      input.addEventListener('change', () => phoneAction(() => api('PUT', '/api/phone/prefs', { [key]: input.checked })));
+      return h('label', { class: 'row', for: input.id }, h('span', { class: 'row-text' }, h('strong', {}, label, ' ', info(tip))), h('span', { class: 'switch' }, input));
+    };
+    parts.push(sw('openOnPc', 'Open recordings on this computer', 'When you stop recording on the phone, the recording opens here, ready for you to write the report.'));
+    parts.push(sw('showButton', 'Show the BugSnap button on the phone', 'Turn this off to hide the button on every page, for example when you are not testing.'));
+  }
+  if (st.tools.error) parts.push(h('p', { class: 'note bad' }, `Phone tools: ${st.tools.error}`));
+  card.replaceChildren(...parts);
 }
 
 // ---------------------------------------------------------------- GitHub
@@ -502,7 +632,7 @@ const TOOL_CARDS = [
     ],
     fields: [
       { key: 'site', label: 'Jira address', placeholder: 'https://yourteam.atlassian.net', type: 'url' },
-      { key: 'email', label: 'Email', placeholder: 'you@company.com', type: 'email', help: 'Leave empty for Jira Server with a personal access token.' },
+      { key: 'email', label: 'Email', placeholder: 'you@company.com', type: 'email', help: 'Leave empty if your company runs its own Jira Server and you use a personal access token.' },
       { key: 'token', label: 'API token', placeholder: 'ATATT…', secret: true },
     ],
   },
@@ -533,7 +663,7 @@ const TOOL_CARDS = [
     ],
     fields: [
       { key: 'webhook', label: 'Webhook URL', placeholder: 'https://hooks.slack.com/services/…', secret: true },
-      { key: 'channel', label: 'Channel name', placeholder: '#bugs', help: 'Only a label, so you know where it posts.' },
+      { key: 'channel', label: 'Channel name', placeholder: '#bugs', help: 'Only a name for you to see. The webhook already decides which channel it posts to.' },
     ],
   },
   {
@@ -585,7 +715,7 @@ function toolCard(t) {
     });
     input.value = saved || f.value || '';
     inputs[f.key] = input;
-    grid.append(h('label', { class: 'tool-field', for: input.id }, h('span', { class: 'tool-label' }, f.label), input, f.help ? h('small', {}, f.help) : ''));
+    grid.append(h('label', { class: 'tool-field', for: input.id }, h('span', { class: 'tool-label' }, f.label, f.help ? info(f.help) : ''), input));
   }
   const connect = h('button', { class: 'btn primary sm' }, st.connected ? 'Save' : `Connect ${t.name}`);
   const msg = h('span', { class: 'tool-msg' });
@@ -757,6 +887,7 @@ const observer = new IntersectionObserver(
 document.querySelectorAll('.sec').forEach((s) => observer.observe(s));
 
 function loadServerSections() {
+  loadPhone();
   loadDrive();
   loadAi();
   loadGitHub();

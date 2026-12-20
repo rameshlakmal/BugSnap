@@ -8,7 +8,8 @@ import { existsSync } from 'node:fs';
 import { config } from './config.js';
 import { newId, ID_PATTERN } from './ids.js';
 import { LocalStorage, countEvents } from './storage/local.js';
-import { processVideo, makeImagePoster, trimVideo, extractFrame } from './media.js';
+import { processVideo, makeImagePoster, trimVideo, extractFrame, run as runFfmpeg, videoColorRange, toNormalRange } from './media.js';
+import { PhoneManager } from './phone/index.js';
 import { Drive } from './drive.js';
 import { S3Store } from './s3.js';
 import { ReportWriter, reportContext } from './ai.js';
@@ -1653,6 +1654,121 @@ app.get('/api/recordings/:id/poster', (req, res) => {
 });
 
 // Viewer pages
+// ---------------------------------------------------------------- Android phones (Wi-Fi)
+// Recordings made with the floating button on the phone land here like any other recording.
+
+const phone = new PhoneManager({
+  dataDir: config.dataDir,
+  ffmpegPath: config.ffmpegPath,
+  baseUrl: config.publicBaseUrl,
+  run: runFfmpeg,
+  fakePort: process.env.BUGSNAP_PHONE_FAKE_PORT,
+  hooks: {
+    async create(meta) {
+      const id = newId();
+      let record = await storage.create(id, sanitizeMeta(meta));
+      if (folderOf(folders.lastUsed)) record = await storage.updateWith(id, (r) => (r.folderId = folders.lastUsed));
+      if (drive.connected) reserveDriveLink(record || (await storage.get(id)));
+      return id;
+    },
+    dir: (id) => storage.dir(id),
+    async finalize(id, { events, startedAt, endedAt, durationMs, env }) {
+      await storage.finalize(id, { events: redactEvents(events), pauses: [], startedAt, endedAt, durationMs, mimeType: 'video/webm', env: sanitizeMeta(env) });
+      if (drive.connected) await patchDrive(id, { status: 'pending' });
+      processInBackground(id);
+    },
+    async screenshot(meta, png) {
+      const id = newId();
+      await storage.create(id, sanitizeMeta(meta));
+      if (folderOf(folders.lastUsed)) await storage.updateWith(id, (r) => (r.folderId = folders.lastUsed));
+      await storage.writeImage(id, png);
+      await storage.updateWith(id, (r) => {
+        r.type = 'screenshot';
+        r.status = 'ready';
+        r.startedAt = Date.parse(r.createdAt);
+        r.durationMs = null;
+        r.eventCounts = null;
+        r.image = { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+        r.meta = { ...r.meta, type: 'screenshot', description: '', kind: 'bug' };
+      });
+      schedulePoster(id, storage.imagePath(id));
+      if (drive.connected) {
+        reserveDriveLink(await storage.get(id));
+        scheduleDriveRefresh(id, 4000);
+      }
+      return id;
+    },
+    remove: (id) => storage.remove(id),
+  },
+});
+phone.init().catch((err) => console.error('[phone] start failed:', err.message));
+
+app.get('/api/phone', localOnly, (req, res) => res.json(phone.status()));
+app.post('/api/phone/tools', adminOnly, async (req, res, next) => {
+  try {
+    await phone.installTools();
+    res.json(phone.status());
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/phone/pair/qr', adminOnly, async (req, res, next) => {
+  try {
+    res.json(await phone.pairQr());
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/phone/pair/code', adminOnly, express.json({ limit: '4kb' }), async (req, res, next) => {
+  try {
+    res.json(await phone.pairCode(req.body?.code, String(req.body?.address || '').trim() || undefined));
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/phone/pair/cancel', adminOnly, (req, res) => {
+  phone.cancelPair();
+  res.json(phone.status());
+});
+app.post('/api/phone/connect', adminOnly, express.json({ limit: '4kb' }), async (req, res, next) => {
+  try {
+    res.json(await phone.connect(String(req.body?.address || '').trim()));
+  } catch (err) {
+    next(err);
+  }
+});
+app.put('/api/phone/prefs', localOnly, express.json({ limit: '4kb' }), async (req, res, next) => {
+  try {
+    await phone.setPrefs(req.body || {});
+    res.json(phone.status());
+  } catch (err) {
+    next(err);
+  }
+});
+// Opened on this computer after a phone screenshot: hands over to the extension's editor
+// (a web page may open an extension page that the extension lists as web-accessible).
+app.get('/phone/open/:id', localOnly, async (req, res) => {
+  const id = ID_PATTERN.test(req.params.id) ? req.params.id : null;
+  const record = id && (await storage.get(id).catch(() => null));
+  if (!record) return res.status(404).type('text').send('Not found');
+  const ext = phone.prefs.extensionId;
+  const viewer = `/r/${id}?create=1`;
+  if (record.type !== 'screenshot' || !ext) return res.redirect(viewer);
+  const editor = `chrome-extension://${ext}/snap.html?id=${id}`;
+  res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Opening the screenshot…</title>
+<style>body{font:15px system-ui,sans-serif;display:grid;place-items:center;height:90vh;color:#444}a{color:inherit}</style>
+<p>Opening the screenshot editor… <a href="${viewer}">Open it in the player instead</a></p>
+<script>location.replace(${JSON.stringify(editor)});setTimeout(function(){location.replace(${JSON.stringify(viewer)})},2500);</script>`);
+});
+
+app.delete('/api/phone/devices/:serial', adminOnly, async (req, res, next) => {
+  try {
+    res.json(await phone.forget(req.params.serial));
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.get('/r/:id', (req, res) => res.sendFile(path.join(config.publicDir, 'viewer.html')));
 app.get('/settings', localOnly, (req, res) => res.sendFile(path.join(config.publicDir, 'settings.html')));
 app.use(express.static(config.publicDir, {
@@ -1698,11 +1814,36 @@ if (!loopbackBind && !auth.enabled) {
   process.exit(1);
 }
 
+// Phone videos made before 1.14 were tagged full-range, which Chrome refuses to play. Fix them once,
+// in the background; a shared one gets the fixed video under the same link.
+async function repairPhoneVideos() {
+  for (const r of await storage.list()) {
+    if (!String(r.meta?.mode || '').startsWith('phone') || r.type === 'screenshot' || r.status !== 'ready') continue;
+    const video = storage.videoPath(r.id);
+    if (!video || (await videoColorRange(config.ffmpegPath, video)) !== 'pc') continue;
+    const tmp = storage.file(r.id, 'video.fix.webm');
+    try {
+      await toNormalRange({ ffmpegPath: config.ffmpegPath, inPath: video, outPath: tmp });
+      await fsp.copyFile(tmp, video);
+      const raw = storage.file(r.id, 'video.raw.webm');
+      if (existsSync(raw)) await fsp.copyFile(tmp, raw);
+      const saved = await storage.updateWith(r.id, (x) => (x.videoRev = (x.videoRev || 0) + 1));
+      console.log(`[phone ${r.id}] video fixed so browsers can play it`);
+      if (saved.drive?.status === 'done' && saved.drive.videoId && storeOf(saved).connected) queueDriveUpload(r.id);
+    } catch (err) {
+      console.warn(`[phone ${r.id}] could not fix the video:`, err.message);
+    } finally {
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+    }
+  }
+}
+
 const server = app.listen(config.port, config.host, () => {
   // Jobs left from before a restart run again (or are marked failed if they were mid-send).
   storage
     .list()
     .then((all) => jobs.resume(all.map((r) => r.id)))
+    .then(() => repairPhoneVideos())
     .catch((err) => console.warn('[jobs] resume failed:', err.message));
   console.log(`BugSnap server on ${config.publicBaseUrl} (data: ${config.dataDir})`);
   if (auth.enabled) console.log(auth.users.length ? `Sign-in: on (${auth.users.length} user${auth.users.length === 1 ? '' : 's'})` : 'Sign-in: on, but no users yet. Add one: npm run user add <name>');

@@ -43,7 +43,7 @@ if (git('tag', '--list', `v${version}`)) fail(`The tag v${version} already exist
 
 // ---- tests (offline, a few seconds each)
 if (!skipTests) {
-  const tests = ['test/s3-mock.js', 'test/drive-mock.js', 'test/integrations-mock.js', 'test/update-test.js', 'test/notes-test.js', 'test/replay-test.js', 'test/s3-e2e.js'];
+  const tests = ['test/s3-mock.js', 'test/drive-mock.js', 'test/integrations-mock.js', 'test/update-test.js', 'test/notes-test.js', 'test/replay-test.js', 'test/phone-test.js', 'test/s3-e2e.js'];
   for (const t of tests) {
     step(`Test ${t}`);
     const r = spawnSync(process.execPath, [t], { cwd: serverDir, encoding: 'utf8', env: { ...process.env, PORT: '4817' } });

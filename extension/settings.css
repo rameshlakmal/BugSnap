@@ -36,8 +36,8 @@ body { background: var(--bg); min-height: 100dvh; display: grid; grid-template-c
 .page-head h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.03em; }
 .page-head p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
 .content > .page-head { margin-bottom: -12px; }
-.sec h2 { margin: 0; font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
-.sec .lead { margin: 3px 0 14px; color: var(--muted); font-size: 13.5px; line-height: 1.5; text-wrap: pretty; }
+.sec h2 { display: flex; align-items: center; gap: 2px; margin: 0 0 12px; font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.row-text strong .info { margin-left: 0; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); overflow: hidden; }
 .card > * + * { border-top: 1px solid var(--border); }
 
@@ -129,7 +129,7 @@ select.input { padding: 0 10px; cursor: pointer; }
 
 /* Server-dependent sections when the server is off */
 body.offline .needs-server .card, body.offline .needs-server .providers { opacity: .55; pointer-events: none; }
-body.offline .needs-server .lead::after { content: " · Start the server to change this."; color: var(--live); font-weight: 600; }
+body.offline .needs-server h2::after { content: "Start the server to change this"; margin-left: 10px; color: var(--live); font-size: 12.5px; font-weight: 600; letter-spacing: 0; }
 
 @media (max-width: 820px) {
   body { grid-template-columns: minmax(0, 1fr); }
@@ -163,10 +163,33 @@ body.offline .needs-server .lead::after { content: " · Start the server to chan
 .tool-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 14px; padding: 16px 18px; }
 .tool-field { display: grid; gap: 6px; align-content: start; }
 .tool-field .input { width: 100%; }
-.tool-label { font-size: 13px; font-weight: 600; }
+.tool-label { display: flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; }
 .tool-field small { font-size: 12px; color: var(--faint); }
 .tool-msg { align-self: center; font-size: 13px; color: var(--muted); }
 .tool-msg.bad { color: var(--live); }
+
+/* Phone */
+.phone-pair { display: flex; gap: 22px; align-items: center; padding: 18px; }
+.phone-qr { width: 188px; height: 188px; flex: none; padding: 10px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px var(--border); }
+.phone-qr svg { width: 100%; height: 100%; display: block; }
+.phone-qr rect[fill="#ffffff"], .phone-qr rect[fill="white"] { fill: #fff; }
+.phone-pair .steps { padding: 0 0 0 20px; }
+.phone-wait { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--text); }
+.phone-wait .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--text); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.phone-more summary { cursor: pointer; padding: 12px 18px; font-size: 13px; font-weight: 600; color: var(--muted); list-style: none; }
+.phone-more summary::-webkit-details-marker { display: none; }
+.phone-more summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform .15s; }
+.phone-more[open] summary::before { transform: rotate(90deg); }
+.phone-more .tool-fields { padding-top: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
+.phone-more .tool-fields:last-child { grid-template-columns: minmax(0, 1fr) auto; }
+.phone-more .tool-field .btn { height: 36px; }
+@media (max-width: 820px) { .phone-more .tool-fields, .phone-more .tool-fields:last-child { grid-template-columns: minmax(0, 1fr); } }
+.phone-more .tool-fields + .tool-fields { padding-top: 4px; border-top: 0; }
+.phone-dev .row-text strong { display: flex; align-items: center; gap: 8px; }
+.phone-dev .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.phone-dev .live.rec { background: var(--live); box-shadow: 0 0 0 3px var(--live-soft); }
+@media (max-width: 820px) { .phone-pair { flex-direction: column; align-items: flex-start; } }
 
 /* No visible page scrollbar */
 html { scrollbar-width: none; }
