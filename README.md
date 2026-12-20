@@ -6,12 +6,13 @@
 
 **Record a bug once. Share one link with everything a developer needs.**
 
-Screen recordings and screenshots with console logs, network requests, user steps and an AI-written bug report, all in one shareable player.
+Screen recordings and screenshots with console logs, network requests, user steps and an AI-written bug report, all in one shareable player. On your computer, or on an Android phone over Wi-Fi.
 
 ![Chrome](https://img.shields.io/badge/Chrome%20%2F%20Edge-Manifest%20V3-18181b?style=flat-square&logo=googlechrome&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-22.9%2B-18181b?style=flat-square&logo=nodedotjs&logoColor=white)
 ![Sharing](https://img.shields.io/badge/Sharing-S3%20%C2%B7%20Google%20Drive-18181b?style=flat-square&logo=backblaze&logoColor=white)
 ![AI](https://img.shields.io/badge/AI%20reports-Claude%20%C2%B7%20OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Ollama-e5484d?style=flat-square)
+![Android](https://img.shields.io/badge/Android-over%20Wi--Fi-18181b?style=flat-square&logo=android&logoColor=white)
 
 **[Install guide](INSTALL.md)** · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works)
 
@@ -31,6 +32,8 @@ Writing a good bug report takes longer than finding the bug. BugSnap does the bo
 | Type what went wrong, in any language (English, Sinhala, Singlish…) | Writes a clean English bug report in your team's template |
 | Pick **Link to share** and click **Create** | Gives you a public link that opens in a fast player, even before the upload finishes |
 | Pick **GitHub issue** and click **Create** | Files the issue with labels, assignees, project board fields and the screenshots inline |
+| Press **Replay** once the fix ships | Repeats your steps in a real browser, checks the error is gone and posts the result to the issue |
+| Tap the **BugSnap button** on a web page on your Android phone | Records the page with its network requests, console and taps, and opens the recording on your computer |
 
 ---
 
@@ -44,13 +47,25 @@ A small control bar sits at the bottom of the page while you record: countdown, 
 
 ### 📱 Record on an Android phone, over Wi-Fi
 
-Test on a real phone and still get the network requests, console and steps. Pair the phone once in **Settings → Phone** by scanning a QR code (Android 11+, Wireless debugging, same Wi-Fi as your computer; BugSnap downloads Google's phone tools the first time). After that, every website you open in Chrome on the phone shows a small BugSnap button:
+Test on a real phone and still get the network requests, console errors and steps, the same as on your computer. No cable, and nothing is added to the website you test.
+
+<p align="center"><img src="docs/images/phone.png" alt="The BugSnap button on a phone's web page, its menu, and the recording bubble with Stop" width="720" /></p>
+
+**Pair the phone once** (Android 11 or newer, on the same Wi-Fi as your computer):
+
+1. On the phone, turn on **Developer options** (Settings → About phone → tap *Build number* 7 times), then **Wireless debugging**.
+2. In BugSnap **Settings → Phone**, press **Show QR code**. The first time, BugSnap downloads Google's free phone tools (about 7 MB).
+3. On the phone, tap **Pair device with QR code** and scan it. If the QR code doesn't work, use **Pair device with pairing code** and type the code under *Other ways to connect*.
+
+After that the phone connects by itself whenever it's on the same Wi-Fi.
+
+**Record:** open any website in Chrome on the phone (Brave works too). A small BugSnap button floats on the page; drag it anywhere. Tap it and choose:
 
 - **Record this page**: a smooth video of the page, no time limit.
-- **Record whole screen**: everything on the phone, including the keyboard and other apps, up to 3 minutes.
-- **Screenshot**.
+- **Record whole screen**: everything on the phone, including the keyboard and other apps, up to 3 minutes. The phone explains this before it starts.
+- **Screenshot**: opens in the screenshot editor on your computer, ready to mark up.
 
-When you stop, the recording opens on your computer, ready for the report. No cable, nothing added to the website. iPhones aren't supported.
+While recording, a small bubble with the timer fades so it stays out of the way. Tap it to bring back **Stop**. When you stop, the recording opens on your computer, ready for the report. The phone's model, Android version and browser go into the Info tab and the AI report. iPhones aren't supported.
 
 ### 🪄 Share or report, right after you capture
 
@@ -142,7 +157,7 @@ Group them by project with **folders**: create one with **+** in the sidebar, th
 
 ### ⚙️ Simple settings
 
-Everything is on one page, opened from the gear in the extension: your name, server, Google Drive, AI provider, GitHub, Jira, GitLab, Slack, Notion and keyboard shortcuts. Changes save as you make them. Your Google app and share player are set on the setup page (`http://localhost:4800/setup`).
+Everything is on one page, opened from the gear in the extension: your name, server, phone, sharing, AI provider, GitHub, Jira, GitLab, Slack, Notion and keyboard shortcuts. Changes save as you make them. Explanations sit behind the small **(i)** next to each setting: hover over it or tap it. Your Google app and share player are set on the setup page (`http://localhost:4800/setup`).
 
 <p align="center"><img src="docs/images/settings.png" alt="BugSnap settings page" width="760" /></p>
 
@@ -153,12 +168,13 @@ Everything is on one page, opened from the gear in the extension: your name, ser
 ```mermaid
 flowchart LR
     A["🧩 Extension<br/>record · screenshot"] -->|video + logs| B["🖥️ Local server<br/>ffmpeg · AI · GitHub"]
+    P["📱 Android phone<br/>Chrome, over Wi-Fi"] -->|video + logs| B
     B -->|upload, anyone with link| C["☁️ Your bucket (S3)<br/>or Google Drive"]
     D["🌐 Public player<br/>in the bucket · Vercel · GitHub Pages"] -->|streams from| C
     E["👀 Anyone with the link"] --> D
 ```
 
-1. The **extension** records the video and everything happening on the page.
+1. The **extension** records the video and everything happening on the page. On a phone, the **server** does the same through Chrome's remote debugging, over Wi-Fi.
 2. The **BugSnap server** (on your computer, or hosted for your team) makes the video seekable, builds the thumbnail and uploads it to **your own storage**: an S3 bucket (Backblaze B2, Cloudflare R2…) or your Google Drive.
 3. The **share link** opens a static player that streams straight from that storage. With S3 the player lives in the bucket itself; with Drive you host it (Vercel, GitHub Pages or anywhere else). People watching don't need the server or an account.
 
@@ -301,6 +317,7 @@ server/                  Node + Express
   src/ai.js              AI reports (Claude Code, Anthropic, OpenAI, Gemini, OpenRouter, Ollama)
   src/github.js          GitHub issues and project boards
   src/media.js           ffmpeg: seekable video, thumbnails and trimming
+  src/phone/             Android over Wi-Fi: pairing (adb), the button on the phone, recording
   public/                player, recordings grid
   scripts/build-viewer.js  builds the public share player
   scripts/user.js        add people, passwords and access keys (npm run user)
@@ -317,6 +334,7 @@ server/                  Node + Express
 cd server
 npm run smoke        # end-to-end API check (server must be running)
 npm run test:drive   # Drive upload logic against a fake Google, offline
+npm run test:phone   # phone recording helpers, offline
 ```
 
 </details>
@@ -333,6 +351,8 @@ npm run test:drive   # Drive upload logic against a fake Google, offline
 - Screen recordings capture any app on video, but steps and logs come only from browser tabs.
 - The control bar appears in tab recordings. Minimise it to a dot if it's in the way.
 - Screenshots capture the visible page and its details; console and network logs come only with recordings.
+- Phone recording needs Android 11 or newer with Wireless debugging on, and the phone on the same Wi-Fi as the computer running BugSnap. Some phones turn Wireless debugging off when the Wi-Fi changes or after a while; turn it on again and the phone reconnects. iPhones aren't supported.
+- On a phone, steps and logs come from the browser tab with the BugSnap button. The faded bubble shows in *Record this page* videos (it's part of the page); screenshots hide it.
 
 </details>
 
