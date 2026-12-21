@@ -86,9 +86,11 @@ const UI = String.raw`
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = '<style>' +
     '*{box-sizing:border-box;margin:0;font-family:Manrope,"Segoe UI",Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}' +
-    '.fab{width:52px;height:52px;border-radius:50%;border:0;background:#16161a;color:#fff;display:grid;place-items:center;box-shadow:0 6px 20px rgb(0 0 0/.35),0 0 0 1px rgb(255 255 255/.1) inset;padding:0}' +
-    '.fab svg{width:24px;height:24px}' +
-    '.fab .dot{width:12px;height:12px;border-radius:50%;background:#ff4747;position:absolute;top:9px;right:9px;box-shadow:0 0 0 2px #16161a}' +
+    '.fab{position:relative;width:48px;height:48px;border-radius:15px;border:0;padding:0;background:#151518;display:grid;place-items:center;box-shadow:0 8px 22px rgb(0 0 0/.32),0 0 0 1px rgb(255 255 255/.12) inset;transition:transform .15s ease}' +
+    '.fab:active{transform:scale(.93)}' +
+    '.fab svg{width:48px;height:48px;display:block}' +
+    '.fab .pulse{transform-origin:94px 34px;animation:p 2.6s ease-out infinite}' +
+    '@keyframes p{0%{opacity:.55;transform:scale(1)}70%,100%{opacity:0;transform:scale(2.1)}}' +
     '.pill{display:flex;align-items:center;gap:7px;height:32px;padding:0 12px 0 10px;border-radius:16px;background:rgb(22 22 26/.92);color:#fff;box-shadow:0 4px 14px rgb(0 0 0/.3);font:700 13px/1 Manrope,Roboto,sans-serif;font-variant-numeric:tabular-nums;touch-action:none;user-select:none;transition:opacity .35s ease,padding .2s ease}' +
     '.pill.dim{opacity:.35}' +
     '.pill.open{padding-right:4px}' +
@@ -96,27 +98,44 @@ const UI = String.raw`
     '@keyframes b{50%{opacity:.35}}' +
     '.stop{height:26px;margin-left:3px;padding:0 10px 0 9px;border-radius:13px;border:0;background:#ff4747;color:#fff;font:700 12.5px/1 Manrope,Roboto,sans-serif;display:flex;align-items:center;gap:6px}' +
     '.stop i{width:8px;height:8px;border-radius:2px;background:#fff}' +
-    '.sheet{position:fixed;left:0;right:0;bottom:0;background:#1c1c21;color:#fff;border-radius:20px 20px 0 0;padding:10px 14px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgb(0 0 0/.4)}' +
-    '.grab{width:40px;height:4px;border-radius:2px;background:rgb(255 255 255/.2);margin:0 auto 12px}' +
-    '.head{display:flex;align-items:center;gap:10px;padding:0 4px 12px;font:700 16px/1.2 Manrope,Roboto,sans-serif}' +
-    '.head small{margin-left:auto;font:600 12px/1 Manrope,Roboto,sans-serif;color:rgb(255 255 255/.5)}' +
-    '.item{width:100%;display:flex;align-items:center;gap:14px;padding:13px 12px;border:0;border-radius:14px;background:transparent;color:#fff;text-align:left;font:600 15px/1.3 Manrope,Roboto,sans-serif}' +
-    '.item:active{background:rgb(255 255 255/.08)}' +
-    '.item .ic{width:38px;height:38px;border-radius:11px;background:rgb(255 255 255/.08);display:grid;place-items:center;flex:none}' +
-    '.item .ic svg{width:20px;height:20px}' +
-    '.item .ic.red{background:rgb(255 71 71/.16);color:#ff6b6b}' +
-    '.item small{display:block;font:500 12.5px/1.35 Manrope,Roboto,sans-serif;color:rgb(255 255 255/.55);margin-top:2px}' +
-    '.note{display:flex;gap:10px;margin:4px 4px 14px;padding:12px;border-radius:12px;background:rgb(255 255 255/.06);font:500 13.5px/1.45 Manrope,Roboto,sans-serif;color:rgb(255 255 255/.85)}' +
+    '.sheet{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));background:#17171b;color:#f4f4f5;border-radius:24px;padding:8px 14px 14px;box-shadow:0 18px 50px rgb(0 0 0/.45),0 0 0 1px rgb(255 255 255/.08) inset;animation:up .24s cubic-bezier(.2,.8,.2,1)}' +
+    '@keyframes up{from{transform:translateY(24px);opacity:0}}' +
+    '.grab{width:36px;height:4px;border-radius:2px;background:rgb(255 255 255/.18);margin:0 auto 12px}' +
+    '.head{display:flex;align-items:center;gap:10px;padding:0 2px 14px}' +
+    '.head .mark{width:30px;height:30px;flex:none;display:block}' +
+    '.head b{font:800 16px/1.1 Manrope,Roboto,sans-serif;letter-spacing:-.01em}' +
+    '.head .x{margin-left:auto;width:32px;height:32px;border-radius:50%;border:0;background:rgb(255 255 255/.07);color:rgb(255 255 255/.7);display:grid;place-items:center;padding:0}' +
+    '.head .x svg{width:16px;height:16px}' +
+    '.chip{display:flex;align-items:center;gap:6px;margin-top:3px;font:600 11.5px/1 Manrope,Roboto,sans-serif;color:rgb(255 255 255/.55)}' +
+    '.chip i{width:6px;height:6px;border-radius:50%;background:#3ddc84}' +
+    '.main{width:100%;display:flex;align-items:center;gap:14px;padding:16px;border:0;border-radius:18px;background:#e63535;color:#fff;text-align:left;box-shadow:inset 0 1px 0 rgb(255 255 255/.15);transition:transform .12s ease}' +
+    '.main:active{transform:scale(.98);background:#d22e2e}' +
+    '.main .ic{width:42px;height:42px;border-radius:50%;background:rgb(255 255 255/.18);display:grid;place-items:center;flex:none}' +
+    '.main .ic i{width:14px;height:14px;border-radius:50%;background:#fff}' +
+    '.main b{display:block;font:800 16px/1.2 Manrope,Roboto,sans-serif}' +
+    '.main small{display:block;margin-top:3px;font:500 12.5px/1.35 Manrope,Roboto,sans-serif;color:rgb(255 255 255/.82)}' +
+    '.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}' +
+    '.tile{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px;border:0;border-radius:18px;background:rgb(255 255 255/.06);color:#f4f4f5;text-align:left;box-shadow:inset 0 0 0 1px rgb(255 255 255/.06)}' +
+    '.tile:active{background:rgb(255 255 255/.11)}' +
+    '.tile svg{width:22px;height:22px;color:rgb(255 255 255/.85)}' +
+    '.tile b{font:700 14px/1.2 Manrope,Roboto,sans-serif}' +
+    '.tile small{display:block;margin-top:2px;font:500 11.5px/1.3 Manrope,Roboto,sans-serif;color:rgb(255 255 255/.5)}' +
+    '.link{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;margin-top:10px;padding:10px;border:0;background:transparent;color:rgb(255 255 255/.5);font:600 13px/1 Manrope,Roboto,sans-serif}' +
+    '.link svg{width:16px;height:16px}' +
+    '.note{display:flex;gap:10px;margin:0 0 14px;padding:13px;border-radius:16px;background:rgb(255 255 255/.06);font:500 13.5px/1.45 Manrope,Roboto,sans-serif;color:rgb(255 255 255/.85)}' +
     '.note svg{width:20px;height:20px;flex:none;color:#9ecbff}' +
-    '.row{display:flex;gap:8px;margin:0 4px}' +
-    '.btn{flex:1;height:46px;border-radius:13px;border:0;font:700 15px/1 Manrope,Roboto,sans-serif;background:rgb(255 255 255/.1);color:#fff}' +
-    '.btn.primary{background:#ff4747}' +
+    '.row{display:flex;gap:8px}' +
+    '.btn{flex:1;height:48px;border-radius:15px;border:0;font:700 15px/1 Manrope,Roboto,sans-serif;background:rgb(255 255 255/.08);color:#fff}' +
+    '.btn.primary{background:#e63535}' +
     '.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:calc(100vw - 32px);padding:12px 16px;border-radius:14px;background:#16161a;color:#fff;font:600 14px/1.4 Manrope,Roboto,sans-serif;box-shadow:0 8px 28px rgb(0 0 0/.35);text-align:center}' +
-    '.scrim{position:fixed;inset:0;background:rgb(0 0 0/.35)}' +
+    '.scrim{position:fixed;inset:0;background:rgb(0 0 0/.4);animation:f .2s ease}' +
+    '@keyframes f{from{opacity:0}}' +
     '</style><div id="ui"></div>';
   const ui = root.getElementById('ui');
   const ICON = {
-    bug: '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M144 92a12 12 0 1 1 12 12 12 12 0 0 1-12-12Zm-44-12a12 12 0 1 0 12 12 12 12 0 0 0-12-12Zm116 64a87.8 87.8 0 0 1-3 23l22.24 9.72A8 8 0 0 1 232 192a7.9 7.9 0 0 1-3.2-.67L207.38 182a88 88 0 0 1-158.76 0L27.2 191.33A7.9 7.9 0 0 1 24 192a8 8 0 0 1-3.2-15.33L43 167a87.8 87.8 0 0 1-3-23v-8H16a8 8 0 0 1 0-16h24v-8a87.8 87.8 0 0 1 3-23l-22.2-9.67a8 8 0 1 1 6.4-14.66L48.62 74a88 88 0 0 1 158.76 0l21.42-9.36a8 8 0 0 1 6.4 14.66L213 89.05a87.8 87.8 0 0 1 3 23v8h24a8 8 0 0 1 0 16h-24ZM56 120h144v-8a72 72 0 0 0-144 0Zm64 95.54V136H56v8a72.08 72.08 0 0 0 64 71.54ZM200 144v-8h-64v79.54A72.08 72.08 0 0 0 200 144Z"/></svg>',
+    mark: '<svg class="mark" viewBox="0 0 128 128"><rect width="128" height="128" rx="30" fill="#151518"/><path d="M98 58.2V78a20 20 0 0 1-20 20H50a20 20 0 0 1-20-20V50a20 20 0 0 1 20-20h19.8" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><circle cx="94" cy="34" r="12" fill="#ff4747"/></svg>',
+    fab: '<svg viewBox="0 0 128 128"><path d="M98 58.2V78a20 20 0 0 1-20 20H50a20 20 0 0 1-20-20V50a20 20 0 0 1 20-20h19.8" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><circle class="pulse" cx="94" cy="34" r="12" fill="#ff4747"/><circle cx="94" cy="34" r="12" fill="#ff4747"/></svg>',
+    x: '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128 50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z"/></svg>',
     page: '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M216 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16Zm0 16v32H40V56Zm0 144H40v-96h176Z"/></svg>',
     phone: '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M176 16H80a24 24 0 0 0-24 24v176a24 24 0 0 0 24 24h96a24 24 0 0 0 24-24V40a24 24 0 0 0-24-24Zm8 200a8 8 0 0 1-8 8H80a8 8 0 0 1-8-8V40a8 8 0 0 1 8-8h96a8 8 0 0 1 8 8ZM140 60a12 12 0 1 1-12-12 12 12 0 0 1 12 12Z"/></svg>',
     camera: '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M208 56h-27.72l-13.63-20.44A8 8 0 0 0 160 32H96a8 8 0 0 0-6.65 3.56L75.71 56H48a24 24 0 0 0-24 24v112a24 24 0 0 0 24 24h160a24 24 0 0 0 24-24V80a24 24 0 0 0-24-24Zm8 136a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8V80a8 8 0 0 1 8-8h32a8 8 0 0 0 6.66-3.56L100.28 48h55.43l13.63 20.44A8 8 0 0 0 176 72h32a8 8 0 0 1 8 8ZM128 88a44 44 0 1 0 44 44 44.05 44.05 0 0 0-44-44Zm0 72a28 28 0 1 1 28-28 28 28 0 0 1-28 28Z"/></svg>',
@@ -167,23 +186,26 @@ const UI = String.raw`
         (expanded ? '<button class="stop" data-a="stop"><i></i>Stop</button>' : '') + '</div>';
       tick = setInterval(() => { const t = root.getElementById('t'); if (t) t.textContent = fmt(clock() - state.startedAt) + limit; }, 500);
     } else {
-      html = '<button class="fab" data-a="menu" aria-label="BugSnap">' + ICON.bug + '</button>';
+      html = '<button class="fab" data-a="menu" aria-label="BugSnap">' + ICON.fab + '</button>';
     }
     if (open === 'menu' && !state.recording && !state.saving) {
       html += '<div class="scrim" data-a="close"></div><div class="sheet"><div class="grab"></div>' +
-        '<div class="head">BugSnap<small>' + (state.pc ? 'Saves to ' + state.pc : '') + '</small></div>' +
-        '<button class="item" data-a="page"><span class="ic red">' + ICON.page + '</span><span>Record this page<small>Network, console and taps. Smooth video of the page.</small></span></button>' +
-        '<button class="item" data-a="screen-ask"><span class="ic">' + ICON.phone + '</span><span>Record whole screen<small>Includes the keyboard and other apps.</small></span></button>' +
-        '<button class="item" data-a="shot"><span class="ic">' + ICON.camera + '</span><span>Screenshot</span></button>' +
-        '<button class="item" data-a="hide"><span class="ic">' + ICON.hide + '</span><span>Hide button<small>Comes back when you open another page.</small></span></button>' +
+        '<div class="head">' + ICON.mark + '<div><b>BugSnap</b>' + (state.pc ? '<div class="chip"><i></i>Saves to ' + state.pc + '</div>' : '') + '</div>' +
+        '<button class="x" data-a="close" aria-label="Close">' + ICON.x + '</button></div>' +
+        '<button class="main" data-a="page"><span class="ic"><i></i></span><span><b>Record this page</b><small>Video, network, console and taps</small></span></button>' +
+        '<div class="grid">' +
+        '<button class="tile" data-a="screen-ask">' + ICON.phone + '<span><b>Whole screen</b><small>Keyboard and other apps too</small></span></button>' +
+        '<button class="tile" data-a="shot">' + ICON.camera + '<span><b>Screenshot</b><small>Mark it up on your PC</small></span></button>' +
+        '</div>' +
+        '<button class="link" data-a="hide">' + ICON.hide + 'Hide button on this page</button>' +
         '</div>';
     }
     if (open === 'screen' && !state.recording) {
       html += '<div class="scrim" data-a="close"></div><div class="sheet"><div class="grab"></div>' +
-        '<div class="head">Record whole screen</div>' +
+        '<div class="head">' + ICON.mark + '<b>Record whole screen</b><button class="x" data-a="close" aria-label="Close">' + ICON.x + '</button></div>' +
         '<div class="note">' + ICON.info + '<span>Everything on the phone screen is recorded: the keyboard, notifications and other apps. ' +
         'It stops by itself after 3 minutes. The video is less smooth than “Record this page”. Network, console and taps are still saved for this browser.</span></div>' +
-        '<div class="row"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="screen">Start</button></div></div>';
+        '<div class="row"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="screen">Start recording</button></div></div>';
     }
     if (toastText) html += '<div class="toast">' + toastText + '</div>';
     ui.innerHTML = html;
