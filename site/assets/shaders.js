@@ -2,13 +2,14 @@
 // Shaders (MIT, shaders.com), loaded from jsDelivr.
 //
 // Kept cheap on purpose:
-// - Only on wide screens with WebGPU, and never with reduced motion or Data Saver. Everyone else
-//   keeps the plain page and downloads nothing.
+// - Only with WebGPU (desktop and current phones), never with reduced motion or Data Saver.
+//   Everyone else keeps the plain page and downloads nothing.
+// - On small screens the glows use fewer colour points, which is lighter to draw.
 // - The library loads once, after the page has finished loading and the browser is idle.
 // - A glow runs only while it is on screen (or about to be): it is destroyed when scrolled away
 //   and when the tab is hidden, so at most one or two draw at a time.
 (() => {
-  const wide = matchMedia('(min-width: 961px)');
+  const small = matchMedia('(max-width: 960px)');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const lightScheme = matchMedia('(prefers-color-scheme: light)');
   const saveData = navigator.connection && navigator.connection.saveData;
@@ -20,7 +21,7 @@
     return t === 'light' || t === 'dark' ? t : lightScheme.matches ? 'light' : 'dark';
   };
   const stops = (list) => list.map((color, i) => ({ color, position: i / (list.length - 1) }));
-  const mesh = (colors, more) => ({ type: 'MeshGradient', props: { stops: stops(colors), count: 5, smoothness: 3, swirl: 0.2, drift: 0.45, speed: 6, seed: 7, ...more } });
+  const mesh = (colors, more) => ({ type: 'MeshGradient', props: { stops: stops(colors), count: 5, smoothness: 3, swirl: 0.2, drift: 0.45, speed: 6, seed: 7, ...more, ...(small.matches ? { count: 3 } : {}) } });
   // In dark mode a fine dither reads like film grain; in light mode it shows through text, so it is left out.
   const grain = (child, pixelSize = 2) => ({ type: 'Dither', props: { pattern: 'bayer4', pixelSize, colorMode: 'source' }, children: [child] });
 
@@ -53,7 +54,7 @@
 
   async function start(canvas) {
     const s = state.get(canvas);
-    if (s.shader || s.starting || document.hidden || !wide.matches || calm.matches) return;
+    if (s.shader || s.starting || document.hidden || calm.matches) return;
     const fx = EFFECTS[canvas.dataset.fx];
     if (!fx) return;
     s.starting = true;
@@ -75,7 +76,7 @@
     s.shader?.destroy?.();
     s.shader = null;
   }
-  const refresh = () => canvases.forEach((c) => (state.get(c).visible && wide.matches && !calm.matches && !document.hidden ? start(c) : stop(c)));
+  const refresh = () => canvases.forEach((c) => (state.get(c).visible && !calm.matches && !document.hidden ? start(c) : stop(c)));
   const restartAll = () => canvases.forEach((c) => { if (state.get(c).shader) { stop(c); start(c); } });
 
   function begin() {
@@ -87,7 +88,7 @@
     }, { rootMargin: '150px 0px' });
     canvases.forEach((c) => { state.set(c, { visible: false, shader: null, starting: false }); io.observe(c); });
     document.addEventListener('visibilitychange', refresh);
-    wide.addEventListener('change', refresh);
+    small.addEventListener('change', restartAll);
     calm.addEventListener('change', refresh);
     lightScheme.addEventListener('change', restartAll);
     new MutationObserver(restartAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -95,6 +96,6 @@
 
   // Wait for the page itself, then for an idle moment, so the glows never compete with first paint.
   const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 600));
-  const go = () => { if (wide.matches && !calm.matches) idle(begin); else { const later = () => { if (wide.matches && !calm.matches) { wide.removeEventListener('change', later); idle(begin); } }; wide.addEventListener('change', later); } };
+  const go = () => idle(begin);
   document.readyState === 'complete' ? go() : addEventListener('load', go, { once: true });
 })();

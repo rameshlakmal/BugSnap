@@ -116,7 +116,12 @@ p, li, dd, figcaption { overflow-wrap: anywhere; }
 .fx-phones { left: 50%; top: 50%; width: 520px; height: 520px; transform: translate(-50%, -50%); -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent); mask-image: radial-gradient(closest-side, #000 30%, transparent); }
 .fx-privacy { right: 0; top: 0; width: 70%; height: 100%; -webkit-mask-image: radial-gradient(closest-side at 65% 50%, #000 35%, transparent); mask-image: radial-gradient(closest-side at 65% 50%, #000 35%, transparent); }
 .fx-cta { left: -64px; top: 50%; width: 560px; height: 220px; transform: translateY(-50%); -webkit-mask-image: radial-gradient(closest-side, #000 25%, transparent); mask-image: radial-gradient(closest-side, #000 25%, transparent); }
-@media (max-width: 960px) { .fx { display: none; } }
+@media (max-width: 960px) {
+  .fx-hero { height: 100%; }
+  .fx-phones { width: 100vw; height: 100vw; }
+  .fx-privacy { right: auto; left: -24px; width: calc(100% + 48px); -webkit-mask-image: radial-gradient(closest-side at 50% 65%, #000 30%, transparent); mask-image: radial-gradient(closest-side at 50% 65%, #000 30%, transparent); }
+  .fx-cta { left: -24px; width: calc(100% + 48px); height: 200px; }
+}
 .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
 h1 { font-size: clamp(36px, 4.6vw, 56px); line-height: 1.04; letter-spacing: -0.03em; font-weight: 500; text-wrap: balance; }
 .local { margin-top: 16px; font-size: 16px; font-weight: 500; color: var(--text); }
@@ -279,9 +284,8 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
   html { scroll-behavior: auto; }
 }
 
-/* Glass: frosted, see-through cards over the glows. Kept cheap: a handful of elements, one modest
-   blur, and solid cards where there is nothing behind to see (narrow screens, where the glows are
-   off) or when the system asks for less transparency */
+/* Glass: frosted, see-through cards over the glows. Kept cheap: a handful of elements and one
+   modest blur; solid cards when the system asks for less transparency or has no blur */
 .log, .btn-secondary, .facts {
   background: var(--glass);
   backdrop-filter: blur(16px) saturate(140%);
@@ -292,9 +296,6 @@ kbd { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius
 .btn-secondary:hover { background: var(--raised); }
 .facts { border-radius: 16px; padding: 8px 24px; }
 .facts li:last-child { border-bottom: 0; }
-@media (max-width: 960px) {
-  .log, .btn-secondary, .facts { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
-}
 @media (prefers-reduced-transparency: reduce) {
   .nav, .log, .btn-secondary, .facts { background: var(--page); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .log, .btn-secondary, .facts { background: var(--card); }
