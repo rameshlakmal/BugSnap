@@ -39,7 +39,7 @@ const errorsOf = (r) => (r.eventCounts ? (r.eventCounts.consoleErrors || 0) + (r
 const isShot = (r) => r.type === 'screenshot' || r.mode === 'screenshot';
 const FILTERS = {
   all: () => true,
-  tab: (r) => !isShot(r) && r.mode !== 'desktop',
+  tab: (r) => !isShot(r) && r.mode !== 'desktop' && r.type !== 'link',
   screen: (r) => !isShot(r) && r.mode === 'desktop',
   shots: (r) => isShot(r),
   errors: (r) => errorsOf(r) > 0,
@@ -229,7 +229,12 @@ function card(r) {
   }
 
   // Type in one small icon; a recording's length says the rest.
-  if (isShot(r)) {
+  if (r.type === 'link') {
+    const d = el('span', 'chip dur icon-only');
+    d.append(icon('link-simple'));
+    d.title = 'Link from a customer';
+    thumb.append(d);
+  } else if (isShot(r)) {
     const d = el('span', 'chip dur icon-only');
     d.append(icon('camera'));
     d.title = 'Screenshot';
@@ -263,7 +268,7 @@ function card(r) {
     e.stopPropagation();
     let link = r.shareUrl ? { url: r.shareUrl, isPublic: true } : null;
     if (!link) {
-      // Not on Drive yet: reserve the public link now (the upload starts by itself).
+      // Not shared yet: reserve the public link now (the upload starts by itself).
       copy.replaceChildren(icon('spinner-gap'));
       link = await shareLink(r);
       if (link.isPublic) r.shareUrl = link.url;

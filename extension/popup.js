@@ -258,7 +258,7 @@ $('copy').addEventListener('click', async (e) => {
   if (!lastResult) return;
   showError('');
   // Known public link: copy at once, still inside the click. Otherwise ask for one (this also
-  // uploads recordings made before Google Drive was connected).
+  // uploads recordings made before S3 storage was set up).
   let link = lastResult.shareUrl ? { url: lastResult.shareUrl, isPublic: true } : null;
   if (!link) {
     setCopyIcon('spinner-gap', 'Getting the share link…');
@@ -269,7 +269,7 @@ $('copy').addEventListener('click', async (e) => {
     setCopyIcon('link-simple', 'Copy link');
     return showError(`Couldn't copy. The link is: ${link.url}`);
   }
-  if (!link.isPublic) showError(`Copied a local link that only you can open. ${link.error || 'Connect Google Drive to share.'}`);
+  if (!link.isPublic) showError(`Copied a local link that only you can open. ${link.error || 'Set up S3 storage to share.'}`);
   setCopyIcon('check', 'Copied');
   setTimeout(() => setCopyIcon('link-simple', 'Copy link'), 1400);
 });

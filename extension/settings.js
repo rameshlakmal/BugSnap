@@ -1,4 +1,4 @@
-// BugSnap settings: extension preferences (chrome.storage) plus the server's Google Drive,
+// BugSnap settings: extension preferences (chrome.storage) plus the server's sharing (S3),
 // AI and GitHub settings (through its local-only API). Everything saves as you change it,
 // except secret keys, which save with their own button and are never shown again.
 const $ = (id) => document.getElementById(id);
@@ -157,29 +157,18 @@ async function checkServer(announce = false) {
   }
 }
 
-// ---------------------------------------------------------------- Google Drive
-
-let driveGlyph = null; // the Google Drive logo, kept to put back after S3 was shown
+// ---------------------------------------------------------------- Sharing (S3 bucket)
 
 async function loadDrive() {
   const actions = $('driveActions');
   actions.replaceChildren();
   $('driveHelp').hidden = true;
-  driveGlyph ??= $('driveGlyph').innerHTML;
   try {
     const d = await api('GET', '/api/drive');
     $('driveDetails').hidden = !d.connected;
     $('shareBodiesRow').hidden = !d.connected;
     $('shareBodies').checked = d.shareBodies === true;
-    const s3 = d.provider === 's3';
-    $('driveTitle').textContent = s3 ? 'Cloud storage (S3)' : 'Google Drive';
-    $('driveLead').dataset.tip = s3
-      ? 'Lets you share bugs with a link. Files, and the page that plays them, are saved in your own storage bucket.'
-      : 'Lets you share bugs with a link. Files are saved in a BugSnap folder in your Google Drive.';
-    if (s3) $('driveGlyph').replaceChildren(icon('cloud-check'));
-    else $('driveGlyph').innerHTML = driveGlyph;
-    $('driveFolderLabel').textContent = s3 ? 'Bucket' : 'Folder';
-    if (s3) {
+    if (d.provider === 's3') {
       if (!d.configured) {
         $('driveSub').textContent = 'Not finished on the setup page.';
         setPill($('drivePill'), 'Not set up', 'warn');
@@ -210,51 +199,13 @@ async function loadDrive() {
       );
       return;
     }
-    if (!d.configured) {
-      $('driveSub').textContent = 'Not set up on the server yet.';
-      setPill($('drivePill'), 'Not set up');
-      navBadge('navDrive', 'warn');
-      $('driveHelp').hidden = false;
-      $('driveHelp').textContent = 'Add your own Google app on the setup page. It takes about 10 minutes, once.';
-      actions.append(h('button', { class: 'btn primary sm', onclick: () => chrome.tabs.create({ url: `${server}/setup#storage` }) }, icon('arrow-square-out'), 'Open setup'));
-      return;
-    }
-    if (!d.connected) {
-      $('driveSub').textContent = 'Connect to share by link.';
-      setPill($('drivePill'), 'Not connected', 'warn');
-      navBadge('navDrive', 'warn');
-      actions.append(h('button', { class: 'btn primary sm', onclick: () => chrome.tabs.create({ url: `${server}/auth/google` }) }, icon('cloud-check'), 'Connect Google Drive'));
-      return;
-    }
-    $('driveSub').textContent = d.email || 'Connected';
-    setPill($('drivePill'), 'Connected', 'ok');
-    navBadge('navDrive', 'ok');
-    $('driveFolder').textContent = `My Drive › ${d.folderName}`;
-    $('driveViewer').textContent = d.viewerUrl || "Google Drive's own page (add your player on the setup page)";
-    actions.append(
-      h('button', {
-        class: 'btn sm',
-        onclick: async (e) => {
-          e.currentTarget.disabled = true;
-          try {
-            const r = await api('POST', '/api/drive/upload-all');
-            toast(r.queued ? `Uploading ${r.queued} recording${r.queued === 1 ? '' : 's'}` : 'Everything is already on Drive');
-          } catch (err) {
-            toast(err.message, false);
-          }
-          e.currentTarget.disabled = false;
-        },
-      }, icon('cloud-arrow-up'), 'Upload older recordings'),
-      h('button', { class: 'btn sm', onclick: () => chrome.tabs.create({ url: `${server}/setup#google` }) }, 'Google app and player'),
-      h('button', {
-        class: 'btn ghost sm',
-        onclick: async () => {
-          await api('POST', '/api/drive/disconnect').catch((err) => toast(err.message, false));
-          toast('Disconnected. Shared links keep working.');
-          loadDrive();
-        },
-      }, 'Disconnect'),
-    );
+    // Only this computer: recordings aren't shared.
+    $('driveSub').textContent = 'Off. Links only open on this computer.';
+    setPill($('drivePill'), 'Not set up');
+    navBadge('navDrive', 'warn');
+    $('driveHelp').hidden = false;
+    $('driveHelp').textContent = 'Connect your own S3 bucket (Backblaze B2, Cloudflare R2…) on the setup page to share bugs by link. It takes about 5 minutes, once.';
+    actions.append(h('button', { class: 'btn primary sm', onclick: () => chrome.tabs.create({ url: `${server}/setup#storage` }) }, icon('arrow-square-out'), 'Open setup'));
   } catch (err) {
     $('driveSub').textContent = err.message;
     setPill($('drivePill'), 'Unavailable');
@@ -894,7 +845,7 @@ function loadServerSections() {
   loadTools();
 }
 
-// Back from connecting Drive in another tab: refresh.
+// Back from the setup page in another tab: refresh.
 window.addEventListener('focus', () => {
   if (!document.body.classList.contains('offline')) loadDrive();
 });

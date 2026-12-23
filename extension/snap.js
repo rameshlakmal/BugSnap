@@ -1080,7 +1080,7 @@ let saveTimer = null;
 let saving = null; // promise of the save in progress
 let dirty = false;
 // Every change to the marks counts up; a save with nothing new is skipped (each one re-encodes
-// and uploads the whole PNG, and the server then rebuilds the thumbnail and updates Drive).
+// and uploads the whole PNG, and the server then rebuilds the thumbnail and updates the bucket).
 let version = 0;
 let savedVersion = 0;
 
@@ -1208,7 +1208,7 @@ async function addLocation(id) {
   }), { 'Content-Type': 'application/json' }).catch(() => {});
 }
 
-/** The public link (reserved on Drive in the background); shown as soon as it exists. */
+/** The public link (reserved in the bucket in the background); shown as soon as it exists. */
 async function fetchLink() {
   const r = await chrome.runtime.sendMessage({ type: 'share:link', id: rid }).catch(() => null);
   const link = r?.result || { url: viewerUrl, isPublic: false };
@@ -1219,7 +1219,7 @@ async function fetchLink() {
   $('ghIssue').disabled = false;
   $('linkNote').textContent = link.isPublic
     ? 'Anyone with the link can view it. Saved automatically, even if you close this tab.'
-    : `Only you can open this link. ${link.error || 'Connect Google Drive in Settings to share.'}`;
+    : `Only you can open this link. ${link.error || 'Set up S3 storage in Settings to share.'}`;
   if (link.isPublic) chrome.runtime.sendMessage({ type: 'snap:saved', id: rid, viewerUrl, shareUrl: link.url, title: $('title').value }).catch(() => {});
 }
 
@@ -1515,46 +1515,78 @@ async function openDraft() {
 }
 
 // ---------------------------------------------------------------- an image from elsewhere
-// snap.html?paste: a ticket from an image taken some other way (Snipping Tool, Print Screen, a
-// file). The clipboard is read straight away when the browser allows it; otherwise Ctrl+V, a
-// dropped file or "Choose a file". There is no page behind it, so no page address or steps.
+// snap.html?paste: a ticket from something taken or sent some other way: an image (Snipping Tool,
+// Print Screen, a file), a video file a customer sent, or a link a customer shared (attached as
+// it is, nothing downloaded). Images read straight from the clipboard when the browser allows it;
+// otherwise Ctrl+V, a dropped file or "Choose a file". There is no page behind it, so no page
+// address or steps.
 
 function waitForImage() {
   const empty = $('empty');
   empty.classList.add('paste');
   empty.querySelector('[data-icon]').innerHTML = I['clipboard-text'] || '';
-  empty.querySelector('strong').textContent = 'Paste your image';
-  empty.querySelector('span:last-child').textContent = 'Press Ctrl+V, drop an image here, or choose a file.';
+  empty.querySelector('strong').textContent = 'Paste an image or a link';
+  empty.querySelector('span:last-child').textContent = 'Press Ctrl+V, drop an image or video here, or choose a file.';
   const pick = document.createElement('input');
   pick.type = 'file';
-  pick.accept = 'image/*';
+  pick.accept = 'image/*,video/*';
   pick.hidden = true;
   const choose = document.createElement('button');
   choose.type = 'button';
   choose.className = 'btn sm';
   choose.textContent = 'Choose a file';
   choose.addEventListener('click', () => pick.click());
-  pick.addEventListener('change', () => pick.files[0] && take(pick.files[0]));
-  empty.append(choose, pick);
+  pick.addEventListener('change', () => pick.files[0] && takeFile(pick.files[0]));
+  // A customer's link: typed or pasted into the box, or pasted anywhere on the page.
+  const form = document.createElement('form');
+  form.className = 'link-form';
+  form.innerHTML = '<span class="or">or paste a link the customer shared: it is attached as it is</span><div class="link-row"><input type="url" id="importUrl" placeholder="https://… (image, video, Drive, Loom)" autocomplete="off" spellcheck="false" aria-label="Link to an image or a video"><button type="submit" class="btn sm primary">Open</button></div><span class="hint" id="importHint"></span>';
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = form.querySelector('input').value.trim();
+    if (url) takeLink(url);
+  });
+  empty.append(choose, pick, form);
   $('wrap').hidden = true;
   empty.hidden = false;
   document.querySelector('.rail').hidden = true;
   $('panelWait').querySelector('span').textContent = 'The form to share or report shows here once the image is in.';
   $('panelWait').querySelector('svg').style.display = 'none';
-  setState('idle', 'Paste an image');
-  document.title = 'New from an image - BugSnap';
+  setState('idle', 'Paste an image or a link');
+  document.title = 'New from an image or a link - BugSnap';
 
-  let done = false;
-  const imageOf = (items) => [...(items || [])].find((it) => it.kind === 'file' && it.type.startsWith('image/'))?.getAsFile();
+  let busy = false;
+  const hint = form.querySelector('#importHint');
+  const setBusy = (text) => {
+    busy = Boolean(text);
+    hint.textContent = text || '';
+    form.querySelectorAll('input, button').forEach((el) => (el.disabled = busy));
+    choose.disabled = busy;
+    if (text) setState('saving', text);
+    else setState('idle', 'Paste an image or a link');
+  };
+  const looksLikeLink = (text) => /^(https?:\/\/|www\.)\S+$/i.test(text) || /^[\w-]+(\.[\w-]+)+\/\S*$/.test(text);
+  const fileOf = (items, kind) => [...(items || [])].find((it) => it.kind === 'file' && it.type.startsWith(kind))?.getAsFile();
   const onPaste = (e) => {
-    const file = imageOf(e.clipboardData?.items);
-    if (!file) return showError('There is no image on the clipboard. Copy one first (Snipping Tool: Ctrl+C), then press Ctrl+V here.');
-    e.preventDefault();
-    take(file);
+    if (busy) return;
+    const file = fileOf(e.clipboardData?.items, 'image/') || fileOf(e.clipboardData?.items, 'video/');
+    if (file) {
+      e.preventDefault();
+      return takeFile(file);
+    }
+    const text = (e.clipboardData?.getData('text/plain') || '').trim();
+    if (text && looksLikeLink(text)) {
+      e.preventDefault();
+      form.querySelector('input').value = text;
+      return takeLink(text);
+    }
+    if (e.target === form.querySelector('input')) return; // typing a link by hand
+    showError('There is no image or link on the clipboard. Copy one first (Snipping Tool: Ctrl+C), then press Ctrl+V here.');
   };
   const stage = $('stage');
   const onDragOver = (e) => {
-    if (![...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file')) return;
+    const types = [...(e.dataTransfer?.types || [])];
+    if (!types.includes('Files') && !types.includes('text/uri-list')) return;
     e.preventDefault();
     stage.classList.add('drop');
   };
@@ -1562,22 +1594,34 @@ function waitForImage() {
   const onDrop = (e) => {
     e.preventDefault();
     stage.classList.remove('drop');
-    const file = imageOf(e.dataTransfer?.items);
-    if (file) take(file);
-    else showError('That is not an image.');
+    if (busy) return;
+    const file = fileOf(e.dataTransfer?.items, 'image/') || fileOf(e.dataTransfer?.items, 'video/');
+    if (file) return takeFile(file);
+    const link = (e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain') || '').split('\n').find((l) => l && !l.startsWith('#'))?.trim();
+    if (link && looksLikeLink(link)) return takeLink(link);
+    showError('That is not an image, a video or a link.');
   };
   document.addEventListener('paste', onPaste);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('dragleave', onDragLeave);
   document.addEventListener('drop', onDrop);
-
-  async function take(blob) {
-    if (done) return;
-    done = true;
+  const stopListening = () => {
     document.removeEventListener('paste', onPaste);
     document.removeEventListener('dragover', onDragOver);
     document.removeEventListener('dragleave', onDragLeave);
     document.removeEventListener('drop', onDrop);
+  };
+
+  function takeFile(file) {
+    if (file.type.startsWith('video/')) return takeVideo(file);
+    if (file.type.startsWith('image/')) return take(file);
+    showError('That is not an image or a video.');
+  }
+
+  async function take(blob) {
+    if (busy) return;
+    busy = true;
+    stopListening();
     showError('');
     try {
       const png = await asPng(blob);
@@ -1606,6 +1650,36 @@ function waitForImage() {
       setState('error', "Couldn't save");
       $('panelWait').hidden = true;
       showError(err.message, false);
+    }
+  }
+
+  /** A customer's link is the attachment as it is: the bug opens in the player with the link as a card. */
+  async function takeLink(url) {
+    if (busy) return;
+    showError('');
+    setBusy('Adding the link…');
+    try {
+      const out = await call('POST', '/api/import/link', JSON.stringify({ url }), { 'Content-Type': 'application/json' });
+      setBusy('Opening…');
+      location.replace(`${server.url}/r/${encodeURIComponent(out.id)}?create=1`);
+    } catch (err) {
+      setBusy('');
+      showError(err.message);
+    }
+  }
+
+  /** A video file (a customer emailed an MP4): uploaded, converted on the server, opened in the player. */
+  async function takeVideo(file) {
+    if (busy) return;
+    showError('');
+    setBusy(`Uploading ${file.name || 'the video'}…`);
+    try {
+      const out = await call('POST', `/api/import/video?name=${encodeURIComponent(file.name || '')}`, file, { 'Content-Type': file.type || 'application/octet-stream' });
+      setBusy('Opening the player…');
+      location.replace(`${server.url}/r/${encodeURIComponent(out.id)}?create=1`);
+    } catch (err) {
+      setBusy('');
+      showError(err.message);
     }
   }
 

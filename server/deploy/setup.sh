@@ -65,15 +65,9 @@ HOST=127.0.0.1
 PUBLIC_BASE_URL=https://$DOMAIN
 DATA_DIR=$DATA
 REQUIRE_LOGIN=1
-
-# Copy these from server/.env on your computer:
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-VIEWER_URL=
-DRIVE_API_KEY=
 EOF
   sudo chmod 600 "$ENV"
-  echo "Created $ENV. Fill in the Google and player values from your computer's server/.env."
+  echo "Created $ENV. Set up S3 storage on the setup page (https://$DOMAIN/setup)."
 else
   sudo -u bugsnap sed -i "s|^PUBLIC_BASE_URL=.*|PUBLIC_BASE_URL=https://$DOMAIN|" "$ENV"
   echo "Kept existing $ENV"

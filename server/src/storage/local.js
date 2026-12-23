@@ -19,7 +19,7 @@ export class NotFoundError extends Error {
 
 /**
  * Local storage: one folder per recording on disk. Finished recordings are also
- * published to Google Drive (see drive.js); these files stay as the working copy.
+ * uploaded to your S3 bucket for sharing (see s3.js); these files stay as the working copy.
  *
  *   <dataDir>/<id>/record.json   status + metadata
  *   <dataDir>/<id>/video.raw.webm chunks appended as they arrive
@@ -27,7 +27,7 @@ export class NotFoundError extends Error {
  *   <dataDir>/<id>/events.json    actions, console, network, navigation
  *   <dataDir>/<id>/poster.jpg     thumbnail
  *
- *   <dataDir>/google-drive.json  Drive sign-in (refresh token) and folder id
+ *   <dataDir>/s3.json            S3 storage state
  */
 export class LocalStorage {
   constructor(dataDir, { maxRecordingBytes = 2 * 1024 ** 3 } = {}) {

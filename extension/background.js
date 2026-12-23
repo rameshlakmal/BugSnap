@@ -66,7 +66,7 @@ async function getSettings() {
 }
 
 /**
- * Public share link for a recording. The server reserves it on Google Drive when recording
+ * Public share link for a recording. The server reserves it in your bucket when recording
  * starts; for a very short recording that may still be in flight, so try a few times.
  */
 async function shareUrlOf(id) {
@@ -84,7 +84,7 @@ async function shareUrlOf(id) {
 }
 
 /**
- * Public link for any recording, asking the server to reserve one (and start the Drive upload)
+ * Public link for any recording, asking the server to reserve one (and start the upload)
  * when it has none yet. Returns { url, isPublic, error }. Remembered in lastResult/recent.
  */
 async function publicLinkFor(id) {

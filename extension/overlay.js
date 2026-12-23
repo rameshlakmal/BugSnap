@@ -341,13 +341,13 @@
     const link = e.shareUrl || e.viewerUrl;
     const copy = btn({
       cls: 'linkbtn',
-      label: e.shareUrl ? 'Copy the share link' : 'Copy link (only you can open it until Drive is connected)',
+      label: e.shareUrl ? 'Copy the share link' : 'Copy link (only you can open it until S3 storage is set up)',
       iconName: saved.copied ? 'check' : 'link-simple',
       text: saved.copied ? 'Copied' : 'Copy link',
       onClick: async () => {
         let url = link;
         if (!e.shareUrl) {
-          // No public link yet (Drive was slow, or just connected): ask for one now.
+          // No public link yet (the bucket was slow, or just set up): ask for one now.
           try {
             const r = await chrome.runtime.sendMessage({ type: 'share:link', id: e.id });
             if (r?.result?.url) url = r.result.url;

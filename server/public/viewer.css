@@ -830,3 +830,18 @@ textarea.rp-input { height: auto; min-height: 64px; padding: 8px 10px; line-heig
 .rp-run-why { overflow-wrap: anywhere; }
 .rp-run-acts { display: flex; gap: 4px; flex: none; }
 .rp-saved { text-align: right; }
+
+/* A bug from a customer's link: the link is the attachment, shown as a card. */
+.link-card { display: flex; flex-direction: column; width: min(560px, 100%); margin: auto; border-radius: 16px; overflow: hidden; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-md); color: var(--text); text-decoration: none; transition: border-color .15s, transform .15s; }
+.link-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.link-card .lc-pic { position: relative; aspect-ratio: 16 / 9; background: var(--surface-2); display: grid; place-items: center; overflow: hidden; }
+.link-card .lc-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.link-card .lc-none .icon { width: 44px; height: 44px; color: var(--faint); }
+.link-card .lc-play { position: absolute; width: 60px; height: 60px; border-radius: 50%; background: rgb(0 0 0 / .55); color: #fff; display: grid; place-items: center; backdrop-filter: blur(4px); }
+.link-card .lc-play .icon { width: 26px; height: 26px; margin-left: 3px; }
+.link-card .lc-body { display: grid; gap: 4px; padding: 16px 18px 6px; line-height: 1.35; }
+.link-card .lc-kind { font-size: 12.5px; color: var(--muted); }
+.link-card strong { font-size: 17px; font-weight: 700; }
+.link-card .lc-url { font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-card .lc-open { justify-self: start; align-self: flex-start; margin: 8px 18px 18px; display: inline-flex; gap: 6px; align-items: center; }
+.cr-screen .link-card { max-height: 100%; }

@@ -10,11 +10,11 @@ Screen recordings and screenshots with console logs, network requests, user step
 
 ![Chrome](https://img.shields.io/badge/Chrome%20%2F%20Edge-Manifest%20V3-18181b?style=flat-square&logo=googlechrome&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-22.9%2B-18181b?style=flat-square&logo=nodedotjs&logoColor=white)
-![Sharing](https://img.shields.io/badge/Sharing-S3%20%C2%B7%20Google%20Drive-18181b?style=flat-square&logo=backblaze&logoColor=white)
+![Sharing](https://img.shields.io/badge/Sharing-your%20S3%20bucket-18181b?style=flat-square&logo=backblaze&logoColor=white)
 ![AI](https://img.shields.io/badge/AI%20reports-Claude%20%C2%B7%20OpenAI%20%C2%B7%20Gemini%20%C2%B7%20Ollama-e5484d?style=flat-square)
 ![Android](https://img.shields.io/badge/Android-over%20Wi--Fi-18181b?style=flat-square&logo=android&logoColor=white)
 
-**[Install guide](INSTALL.md)** · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works)
+**[Website](https://rameshlakmal.github.io/BugSnap/)** · **[Install guide](INSTALL.md)** · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works)
 
 <img src="docs/images/player.png" alt="BugSnap player with the video on the left and DevTools steps on the right" width="900" />
 
@@ -133,6 +133,7 @@ Choose who writes the report:
 Press **Alt+Shift+S** for the capture bar (like the Windows Snipping Tool): pick screenshot or recording, then drag over an area or take the whole page. Open menus and dialogs stay open while you select. Then mark it up: arrows, shapes (rectangle, ellipse, line, triangle, double arrow), highlight, pen, text, numbered markers and blur. Every mark can be moved and resized later, and text can be edited in place with its own size, colour and background.
 
 - **Already have a picture?** Taken with the Snipping Tool, Print Screen or your phone: copy it, then press **Alt+Shift+V** (or **Paste** in the panel). The editor opens with it, ready to mark up and turn into a GitHub issue or a link. You can also drop an image file on it.
+- **A customer sent a link or a video?** On the same screen, paste their link (Loom, YouTube, Google Drive, an image…) and write the bug: the link itself is the attachment, nothing is downloaded or copied. BugSnap shows it as a card with the page's title and preview picture, and the issue gets it under **Attachment**. A video file they emailed can be dropped in too: it opens in the player like a recording. Pages are only read for the card when they are on the public internet, never this computer or your local network.
 - **Ctrl+C** copies the annotated image, ready to paste anywhere.
 - Screenshots **save automatically** the moment the editor opens, so you never lose one.
 - Reopen any screenshot later with **Annotate** and keep editing.
@@ -157,7 +158,7 @@ Group them by project with **folders**: create one with **+** in the sidebar, th
 
 ### ⚙️ Simple settings
 
-Everything is on one page, opened from the gear in the extension: your name, server, phone, sharing, AI provider, GitHub, Jira, GitLab, Slack, Notion and keyboard shortcuts. Changes save as you make them. Explanations sit behind the small **(i)** next to each setting: hover over it or tap it. Your Google app and share player are set on the setup page (`http://localhost:4800/setup`).
+Everything is on one page, opened from the gear in the extension: your name, server, phone, sharing, AI provider, GitHub, Jira, GitLab, Slack, Notion and keyboard shortcuts. Changes save as you make them. Explanations sit behind the small **(i)** next to each setting: hover over it or tap it. Your S3 storage is set on the setup page (`http://localhost:4800/setup`).
 
 <p align="center"><img src="docs/images/settings.png" alt="BugSnap settings page" width="760" /></p>
 
@@ -169,14 +170,14 @@ Everything is on one page, opened from the gear in the extension: your name, ser
 flowchart LR
     A["🧩 Extension<br/>record · screenshot"] -->|video + logs| B["🖥️ Local server<br/>ffmpeg · AI · GitHub"]
     P["📱 Android phone<br/>Chrome, over Wi-Fi"] -->|video + logs| B
-    B -->|upload, anyone with link| C["☁️ Your bucket (S3)<br/>or Google Drive"]
-    D["🌐 Public player<br/>in the bucket · Vercel · GitHub Pages"] -->|streams from| C
+    B -->|upload, anyone with link| C["☁️ Your S3 bucket<br/>Backblaze B2 · Cloudflare R2 · any S3"]
+    D["🌐 Share player<br/>in the same bucket"] -->|streams from| C
     E["👀 Anyone with the link"] --> D
 ```
 
 1. The **extension** records the video and everything happening on the page. On a phone, the **server** does the same through Chrome's remote debugging, over Wi-Fi.
-2. The **BugSnap server** (on your computer, or hosted for your team) makes the video seekable, builds the thumbnail and uploads it to **your own storage**: an S3 bucket (Backblaze B2, Cloudflare R2…) or your Google Drive.
-3. The **share link** opens a static player that streams straight from that storage. With S3 the player lives in the bucket itself; with Drive you host it (Vercel, GitHub Pages or anywhere else). People watching don't need the server or an account.
+2. The **BugSnap server** (on your computer, or hosted for your team) makes the video seekable, builds the thumbnail and uploads it to **your own S3 bucket** (Backblaze B2, Cloudflare R2 or any S3 storage).
+3. The **share link** opens a static player that lives in the same bucket and streams straight from it, so there is no website to host. People watching don't need the server or an account.
 
 Your API keys and tokens stay on the server, in `server/data`. They are never sent to the browser or to the public player.
 
@@ -186,13 +187,13 @@ Your API keys and tokens stay on the server, in `server/data`. They are never se
 
 > **New laptop?** Follow the full step-by-step guide: **[INSTALL.md](INSTALL.md)** (with fixes for common problems).
 
-You run your own BugSnap with your own Google app, player and tokens. Nothing is shared with anyone else, including the people who make BugSnap.
+You run your own BugSnap with your own storage and tokens. Nothing is shared with anyone else, including the people who make BugSnap.
 
-**You need:** Windows 10/11, macOS or Linux; Chrome, Brave or Edge; and a Google account if you want share links.
+**You need:** Windows 10/11, macOS or Linux; Chrome, Brave or Edge; and, if you want share links, an S3 bucket (Backblaze B2 has 10 GB free).
 
 **1. Download it**
 
-Get **`bugsnap-<version>.zip`** from the [latest release](../../releases/latest) and extract it somewhere permanent. (To host your share player on Vercel or GitHub Pages, make your own copy with **Use this template** instead and download that: those hosts build from a repository.)
+Get **`bugsnap-<version>.zip`** from the [latest release](../../releases/latest) and extract it somewhere permanent.
 
 **2. Run setup**
 
@@ -202,10 +203,9 @@ Windows: double-click **`setup.cmd`**. macOS and Linux: run **`./setup.sh`** in 
 
 `http://localhost:4800/setup` walks you through it with a link for every step:
 
-1. **Where recordings go:** cloud storage (S3, the easiest), your Google Drive, or only this computer (nothing to set up).
-2. **Cloud storage:** a public bucket and a key on Backblaze B2 (10 GB free), Cloudflare R2 or any S3 storage. Paste four values, click **Save and test**, done: the share player goes into the bucket too. [Step-by-step](INSTALL.md#3s-your-storage-about-5-minutes).
-3. **Or Google Drive:** create your Google app in Google Cloud and paste its client ID and secret (about 5 minutes), then host your share player: host it free where you prefer. **Vercel**: import your copy, add `DRIVE_API_KEY`, Deploy. **GitHub Pages**: add the `DRIVE_API_KEY` variable, turn on Pages, run the **Player** action. **Anywhere else**: `npm run build:viewer` and upload the folder. [Step-by-step](INSTALL.md#4c-your-share-player-about-3-minutes).
-4. **The extension:** `chrome://extensions` → Developer mode → **Load unpacked** → the `extension` folder (the setup page copies the path for you).
+1. **Where recordings go:** cloud storage (S3), or only this computer (nothing to set up, links open only on it).
+2. **Cloud storage:** a public bucket and a key on Backblaze B2 (10 GB free), Cloudflare R2 or any S3 storage. Paste four values, click **Save and test**, done: the share player goes into the bucket too. [Step-by-step](INSTALL.md#3b-your-storage-about-5-minutes).
+3. **The extension:** `chrome://extensions` → Developer mode → **Load unpacked** → the `extension` folder (the setup page copies the path for you).
 
 **4. Record your first bug**
 
@@ -223,9 +223,9 @@ In the extension's Settings (the gear):
 <summary><b>For the template's maintainer</b></summary>
 
 - Mark the repository as a template once: **Settings → General → Template repository**.
-- Keep personal things out of the code: your Google app, API key, player address and tokens live in `server/data` and `server/.env`, which git ignores.
-- The share player builds with `node server/scripts/build-viewer.js _site`, on Vercel from `vercel.json` or on GitHub Pages from `.github/workflows/player.yml`. The workflow skips publishing until a copy has a `DRIVE_API_KEY` variable, so it stays quiet in the template itself.
-- Tests: `npm run smoke` (needs a running server), `npm run test:drive`, `npm run test:integrations`, `npm run test:update`. CI runs them on every push (`.github/workflows/ci.yml`).
+- Keep personal things out of the code: your storage keys and tokens live in `server/data` and `server/.env`, which git ignores.
+- The share player is built from `server/public` by `server/src/player-build.js` and uploaded into each person's bucket by the server; there is nothing to host.
+- Tests: `npm run smoke` (needs a running server), `npm run test:s3`, `npm run test:integrations`, `npm run test:update`. CI runs them on every push (`.github/workflows/ci.yml`).
 - Releases: set `version` in `extension/manifest.json`, commit, then `git tag v<version> && git push origin v<version>`. The Release workflow attaches the download ZIPs, and everyone's BugSnap offers the update within the hour (Settings → About → Update now, `server/src/update.js`). Updates come from the repository named under `"bugsnap": { "updates" }` in `server/package.json`; set it to your own repository if you publish your own copy, or to `""` to turn updates off. `UPDATE_REPO` overrides it; `BUGSNAP_UPDATES=off` disables installing.
 
 </details>
@@ -247,7 +247,7 @@ Background start on Windows: `powershell -ExecutionPolicy Bypass -File server\sc
 
 ### Host it for your team
 
-Run the server on an always-on machine (for example a free Oracle Cloud VM) so you don't have to keep your computer on. One script installs everything with HTTPS, each person signs in with their own name and password, and the extension connects with a personal access key. The first person added is the admin who manages settings and connected accounts; everyone signed in shares the team's recordings. Step by step: [HOSTING.md](HOSTING.md).
+Run the server on an always-on machine (for example a free Oracle Cloud VM) so you don't have to keep your computer on. One script installs everything with HTTPS, each person signs in with their own name and password, and the extension connects with a personal access key. The first person added is the admin who manages settings and connected accounts; everyone signed in shares the team's recordings. Step by step: [docs/hosting-a-server.md](docs/hosting-a-server.md).
 
 ### Keyboard shortcuts
 
@@ -277,14 +277,9 @@ All optional.
 | `HOST` | `127.0.0.1` | Only this computer can reach the server. Other values (e.g. `0.0.0.0`) need sign-in (`REQUIRE_LOGIN=1` and users); the server won't start without it. |
 | `ALLOWED_HOSTS` | empty | Extra host names (with port) the server answers to, comma-separated, e.g. `bugsnap.lan:4800`. `localhost` and `PUBLIC_BASE_URL` are always allowed. |
 | `MAX_RECORDING_MB` | `2048` | Largest recording the server accepts |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | Google Drive sign-in (see [SETUP-GOOGLE-DRIVE.md](SETUP-GOOGLE-DRIVE.md)) |
-| `DRIVE_API_KEY` | empty | Key the public player uses; only needed for `npm run build:viewer` |
-| `VIEWER_URL` | empty | Your share player, e.g. `https://your-project.vercel.app` or `https://you.github.io/bugsnap` |
-| `DRIVE_FOLDER_NAME` | `BugSnap` | Drive folder for uploads |
 | `PUBLIC_BASE_URL` | `http://localhost:PORT` | Base for local share links |
 | `UPLOAD_TOKEN` | empty | Shared secret the extension must send to upload (older setup; hosted servers use sign-in and access keys instead) |
 | `REQUIRE_LOGIN` | empty | `1` requires sign-in for everything (set by the hosting script). Add people with `npm run user add <name>`; the first is the admin (`npm run user admin <name>` adds more). |
-| `GOOGLE_REDIRECT_URI` | loopback | Google sign-in redirect for a hosted server, e.g. `https://your-domain/auth/google/callback` |
 | `DATA_DIR` | `server/data` | Where recordings are stored |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary |
 | `DISABLE_LIST` | empty | `1` hides the list of all recordings |
@@ -311,18 +306,18 @@ extension/               Chrome/Edge extension (Manifest V3, plain JavaScript, n
   library.*              All recordings window (with folders)
   settings.*             settings page
 server/                  Node + Express
-  src/index.js           API, local player, Drive upload queue, folders, trimming, frames
+  src/index.js           API, local player, upload queue, folders, trimming, frames
   src/auth.js            sign-in and access keys for a hosted server
-  src/drive.js           Google Drive: upload, sharing, manifests
+  src/s3.js              S3 storage: upload, sharing, manifests, the share player in the bucket
   src/ai.js              AI reports (Claude Code, Anthropic, OpenAI, Gemini, OpenRouter, Ollama)
   src/github.js          GitHub issues and project boards
   src/media.js           ffmpeg: seekable video, thumbnails and trimming
   src/phone/             Android over Wi-Fi: pairing (adb), the button on the phone, recording
   public/                player, recordings grid
-  scripts/build-viewer.js  builds the public share player
+  src/player-build.js    builds the share player that goes into the bucket
   scripts/user.js        add people, passwords and access keys (npm run user)
   deploy/                setup and update scripts for hosting on Ubuntu
-  test/                  end-to-end and Drive tests
+  test/                  end-to-end and S3 tests
 ```
 
 </details>
@@ -333,7 +328,7 @@ server/                  Node + Express
 ```bash
 cd server
 npm run smoke        # end-to-end API check (server must be running)
-npm run test:drive   # Drive upload logic against a fake Google, offline
+npm run test:s3      # S3 upload logic against a fake bucket, offline
 npm run test:phone   # phone recording helpers, offline
 ```
 
@@ -342,7 +337,7 @@ npm run test:phone   # phone recording helpers, offline
 <details>
 <summary><b>Known limits</b></summary>
 
-- Share links are "anyone with the link". To stop sharing one, set its Drive files to Restricted.
+- Share links are "anyone with the link". To stop sharing one, open it in the player and choose **Stop sharing**: its files are removed from the bucket.
 - The server must be running while you record and upload; people watching only need the link.
 - Network capture lists every request of the recorded tab with headers and timing; request and response bodies are kept for fetch/XHR calls (up to 64 KB each). Passwords, tokens, cookies, auth headers, JWTs and API keys are replaced with ••••, and so are secrets in addresses (see [SECURITY.md](SECURITY.md)). Bodies stay out of share links unless you turn them on in Settings. Avoid recording real customer data. Requests made by service workers are not captured.
 - Screen recordings take logs and network requests only from the tab you are looking at.
@@ -363,3 +358,7 @@ npm run test:phone   # phone recording helpers, offline
 Made for faster, clearer bug reports. [MIT licensed](LICENSE) · [Security](SECURITY.md)
 
 </div>
+
+## How this was built
+
+BugSnap was built with Claude Code as the implementation partner. I owned the product idea, the feature design, the architecture decisions and every review; Claude wrote most of the code under my direction. The main decisions and their trade-offs are recorded in [docs/decisions](docs/decisions/README.md).

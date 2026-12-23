@@ -1,7 +1,7 @@
 # Hosting BugSnap on a server
 
 Run the BugSnap server on an always-on machine (for example an Oracle Cloud Always Free VM) so you
-don't need to keep it running on your computer. Your public share player stays where it is.
+don't need to keep it running on your computer. Share links keep opening from your S3 bucket.
 
 What you end up with:
 
@@ -37,7 +37,7 @@ It installs Node 22, ffmpeg and Caddy, downloads BugSnap to `/opt/bugsnap/app`, 
 
 ## 4. Bring over your settings and recordings
 
-From your computer (PowerShell), copy your data folder and `.env` values to the server:
+From your computer (PowerShell), copy your data folder to the server:
 
 ```powershell
 scp -i <your-ssh-key> -r "server\data" ubuntu@<server-ip>:/tmp/bugsnap-data
@@ -47,10 +47,9 @@ Then on the server:
 
 ```bash
 sudo cp -r /tmp/bugsnap-data/. /opt/bugsnap/data/ && sudo chown -R bugsnap:bugsnap /opt/bugsnap/data && rm -rf /tmp/bugsnap-data
-sudo -u bugsnap nano /opt/bugsnap/app/server/.env      # fill GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, VIEWER_URL, DRIVE_API_KEY
 ```
 
-This keeps your Google Drive connection, GitHub token, AI settings and all recordings.
+This keeps your S3 storage settings, GitHub token, AI settings and all recordings.
 
 ## 5. Add people
 
@@ -64,7 +63,7 @@ Other commands: `npm run user list`, `npm run user password <name>` (also signs 
 everywhere), `npm run user key <name>` (new access key), `npm run user remove <name>`.
 
 **Admins.** The first person you add is the admin: only admins change the server's settings and
-connected accounts (Google Drive, AI keys, GitHub, Jira…). Everyone else records, shares and files
+connected accounts (storage, AI keys, GitHub, Jira…). Everyone else records, shares and files
 issues with them. `npm run user admin <name>` makes someone an admin, `npm run user member <name>`
 takes it away. Everyone signed in sees the team's recordings.
 
@@ -80,11 +79,8 @@ Signing in on the web pages (`https://<your-domain>`) uses the name and password
 - **AI reports:** *Claude Code* runs on your own computer with your Claude plan, so it is not
   available on a server. Pick Anthropic, OpenAI, Google Gemini or OpenRouter with an API key in
   Settings → AI reports.
-- **Google Drive:** the connection you copied keeps working. To connect a different Google
-  account from the server, create an OAuth client of type **Web application** in Google Cloud
-  Console with the redirect URI `https://<your-domain>/auth/google/callback`, put its ID and
-  secret in `.env`, add `GOOGLE_REDIRECT_URI=https://<your-domain>/auth/google/callback`, restart,
-  then use Settings → Google Drive → Connect.
+- **Share links:** the S3 settings you copied keep working. To change them, open
+  `https://<your-domain>/setup` as an admin.
 
 ## Everyday commands
 

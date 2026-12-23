@@ -54,7 +54,7 @@ export async function makeImagePoster({ ffmpegPath, imagePath, posterPath }) {
 
 /**
  * One frame of a recording as a PNG, at full size. Used when the frame is chosen on the public
- * player, whose video (from Google Drive) the page itself is not allowed to read.
+ * player, whose video the page itself is not allowed to read.
  */
 export async function extractFrame({ ffmpegPath, videoPath, at, outPath }) {
   if (!(await hasFfmpeg(ffmpegPath))) throw Object.assign(new Error('Capturing frames from a share link needs ffmpeg on the server.'), { status: 501 });
@@ -88,7 +88,7 @@ export async function processVideo({ ffmpegPath, rawPath, outPath, posterPath })
     return { remuxed: false, poster: false };
   }
   // Cues (the seek index) at the front: players can start and seek without first reading
-  // the end of the file, which saves a round trip when streaming from Drive.
+  // the end of the file, which saves a round trip when streaming from the bucket.
   await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...WEBM_IN, '-i', rawPath, '-c', 'copy', '-cues_to_front', '1', outPath]);
   let poster = false;
   try {
@@ -124,5 +124,40 @@ export async function toNormalRange({ ffmpegPath, inPath, outPath }) {
     '-vf', 'scale=out_range=tv,format=yuv420p', '-color_range', 'tv',
     '-c:v', 'libvpx-vp9', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1', '-crf', '32', '-b:v', '0',
     '-cues_to_front', '1', '-f', 'webm', outPath,
+  ]);
+}
+
+// ---- videos from elsewhere (a customer's link or a file dropped in) ----
+// Only these containers are read, named explicitly, so a playlist or other file that points at
+// more files is never followed.
+const IMPORT_FORMATS = { mov: 'mov', matroska: 'matroska', avi: 'avi', ogg: 'ogg', mpeg: 'mpeg', flv: 'flv' };
+
+/** What ffmpeg sees in a file: its container, length and whether it has a picture. */
+export function probeImport(ffmpegPath, inPath) {
+  return new Promise((resolve) => {
+    const child = spawn(ffmpegPath, ['-hide_banner', '-protocol_whitelist', 'file', '-i', inPath], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let stderr = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60_000);
+    child.stderr.on('data', (d) => (stderr = (stderr + d).slice(0, 20000)));
+    child.on('error', () => (clearTimeout(timer), resolve({ format: null })));
+    child.on('close', () => {
+      clearTimeout(timer);
+      const names = /Input #0, ([^ ]+), from/.exec(stderr)?.[1]?.split(',') || [];
+      const format = names.map((n) => IMPORT_FORMATS[n]).find(Boolean) || null;
+      const d = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
+      const durationMs = d ? Math.round(((+d[1] * 60 + +d[2]) * 60 + +d[3]) * 1000) : null;
+      resolve({ format, durationMs, hasVideo: /Stream #0:\d+.*?: Video:/.test(stderr), hasAudio: /Stream #0:\d+.*?: Audio:/.test(stderr) });
+    });
+  });
+}
+
+/** Any common video (MP4 from a phone, MOV, MKV…) as the WebM the player and share links use. */
+export async function importVideo({ ffmpegPath, inPath, outPath, format, hasAudio }) {
+  await run(ffmpegPath, [
+    '-hide_banner', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file', '-f', format, '-i', inPath,
+    '-map', '0:v:0', ...(hasAudio ? ['-map', '0:a:0?', '-c:a', 'libopus', '-b:a', '96k'] : ['-an']),
+    '-vf', "scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))',format=yuv420p", '-color_range', 'tv',
+    '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-crf', '32', '-b:v', '0',
+    '-f', 'webm', outPath,
   ]);
 }

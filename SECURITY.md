@@ -13,10 +13,11 @@ video, your clicks and typing as steps, console messages, and the page's network
 
 - **It stays on your computer** until you share it. The BugSnap server runs on your machine and
   keeps recordings in `server/data`.
-- **Share links** upload the recording to *your* Google Drive as "anyone with the link". Use
-  **Stop sharing** on a recording to take a link back.
+- **Share links** upload the recording to *your* S3 bucket as "anyone with the link". File names
+  are random, so links can't be guessed. Use **Stop sharing** on a recording to delete its files
+  from the bucket and take the link back.
 - **Request and response bodies** are kept locally but left out of share links unless you switch
-  them on (Settings → Google Drive).
+  them on (Settings → Sharing).
 - **Location** is off unless you switch it on (Settings → General).
 
 ### Hidden before anything is saved
@@ -46,7 +47,7 @@ Logs and network requests come only from the tab you are looking at, not from ot
 | Tokens and keys | Stored only on the server (`server/data`), never sent to the browser or the share player. A saved Jira or GitLab token is never sent to a different address. |
 | Extension | The access key goes only to the exact server address you set, and only over https unless it's this computer; it's cleared when you change servers. BugSnap's pages can't be framed by other sites. Commands from web pages are limited to what the page UI needs. |
 | Uploads | WebM recordings only, 2 GB each by default (`MAX_RECORDING_MB`). ffmpeg runs without a shell, with a fixed input format and a time limit. |
-| Share player | A static page that reads from Google Drive. The Drive API key it uses is public by design; restrict it to the Google Drive API. |
+| Share player | A static page in your bucket that reads only from the same bucket. It holds no keys: the bucket's access key stays on your server. |
 
 ## Keep it up to date
 

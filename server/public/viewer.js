@@ -3,9 +3,7 @@
 //
 // Two sources:
 //  - local server: /r/<id>, data from /api/recordings/<id> (review screen, editing, upload status)
-//  - public player (Vercel, GitHub Pages or any host, built by scripts/build-viewer.js): /<manifest> (or ?id=<manifest>&v=<video>),
-//    data and video streamed straight from Google Drive with a browser API key.
-//  - S3 storage player (uploaded into the bucket by src/s3.js): p/index.html?id=<slug>, data and
+//  - share player (uploaded into your S3 bucket by src/s3.js): p/index.html?id=<slug>, data and
 //    video from the same bucket.
 
 import { createReplay } from './viewer-replay.js';
@@ -22,19 +20,15 @@ const embedGh = embedMode === 'github';
 const tellParent = (msg) => embedded && window.parent.postMessage({ source: 'bugsnap-embed', ...msg }, '*');
 // S3 storage: the player sits in the bucket next to the recordings (see src/s3.js).
 const storageUrl = String(CONFIG.storageUrl || '').replace(/\/+$/, '');
-const s3Mode = Boolean(storageUrl) && /^[a-z0-9]{22}$/.test(params.get('id') || '');
-// driveMode: this is a public share player (Google Drive or S3 storage), not the local server.
-const driveMode = Boolean(CONFIG.driveApiKey || storageUrl);
+// driveMode: this is the public share player in a bucket, not the local server. (The name stays
+// from when links could also open from Google Drive.)
+const driveMode = Boolean(storageUrl);
 const lastSegment = location.pathname.split('/').filter(Boolean).pop() || '';
-// Share player links: short (/<manifest id>) or the older ?id=…&v=… form.
-// Only a Drive-id-like segment counts, so a GitHub Pages folder name isn't read as an id.
-const id = driveMode ? params.get('id') || (/^[\w-]{25,}$/.test(lastSegment) ? lastSegment : '') : lastSegment;
-let videoParam = params.get('v') || '';
-let videoIdReady = null; // short links: the video's id, being looked up
-const driveMedia = (fileId) =>
-  s3Mode ? `${storageUrl}/${String(fileId || '').split('/').map(encodeURIComponent).join('/')}` :
-  `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(CONFIG.driveApiKey)}`;
-const drivePreview = (fileId) => `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`;
+const shareId = params.get('id') || '';
+const id = driveMode ? (/^[a-z0-9]{22}$/.test(shareId) ? shareId : '') : lastSegment;
+const s3Mode = driveMode && Boolean(id);
+/** Address of a file in the bucket, from its key. */
+const driveMedia = (fileId) => `${storageUrl}/${String(fileId || '').split('/').map(encodeURIComponent).join('/')}`;
 const video = $('video');
 const ICONS = globalThis.ScreenRecIcons || {};
 
@@ -44,7 +38,9 @@ const lists = { steps: [], console: [], network: [] };
 let activeTab = 'steps';
 let level = 'all';
 let fallbackActive = false;
-const isShot = () => rec?.type === 'screenshot';
+// A bug from a customer's link behaves like a screenshot (no video, no steps), shown as a card.
+const isShot = () => rec?.type === 'screenshot' || rec?.type === 'link';
+const isLink = () => rec?.type === 'link';
 let shotSetup = false;
 
 if (driveMode) document.body.classList.add('public');
@@ -160,42 +156,20 @@ const withTime = (url, sec) => `${url}${url.includes('?') ? '&' : '?'}t=${Math.f
 
 // ---------------------------------------------------------------- load
 
-/**
- * Short links carry only the manifest's id; the video's id is a property on that file. index.html
- * starts that small request before any script loads (see build-viewer.js).
- */
-async function videoIdOf() {
-  if (videoParam || !driveMode || !id || s3Mode) return videoParam;
-  const early = globalThis.__bugsnapVideoId;
-  globalThis.__bugsnapVideoId = null;
-  const v = early
-    ? await early
-    : await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=properties&key=${encodeURIComponent(CONFIG.driveApiKey)}`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((f) => f?.properties?.v || '')
-        .catch(() => '');
-  if (v && !videoParam) videoParam = v;
-  return videoParam;
+/** Share player: the details could not be read. Is that because the link was turned off? */
+async function linkTakenBack() {
+  const r = await fetch(`${storageUrl}/d/${id}/m.json`, { cache: 'no-store' }).catch(() => null);
+  return Boolean(r && (r.status === 403 || r.status === 404));
 }
 
 /** light: status, links and details only, without the (possibly ~1 MB) logs. */
-/** Share player: the details could not be read. Is that because the link was turned off? */
-async function linkTakenBack() {
-  if (s3Mode) {
-    const r = await fetch(`${storageUrl}/d/${id}/m.json`, { cache: 'no-store' }).catch(() => null);
-    return Boolean(r && (r.status === 403 || r.status === 404));
-  }
-  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id&key=${encodeURIComponent(CONFIG.driveApiKey)}`).catch(() => null);
-  return Boolean(res && (res.status === 403 || res.status === 404));
-}
-
 async function fetchRecording({ light = false } = {}) {
   if (driveMode) {
     if (!id) return null;
-    // index.html starts this request before any script loads (see build-viewer.js).
+    // index.html starts this request before any script loads (see src/player-build.js).
     const early = globalThis.__bugsnapManifest;
     globalThis.__bugsnapManifest = null;
-    const m = early ? await early : await fetch(s3Mode ? `${storageUrl}/d/${id}/m.json` : driveMedia(id), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const m = early ? await early : await fetch(`${storageUrl}/d/${id}/m.json`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!m || !['bugsnap', 'screenrec'].includes(m.app)) return null;
     if (m.status === 'processing') return { status: 'uploading', meta: m.record?.meta || {}, createdAt: m.record?.createdAt, video: m.video, events: [] };
     return { ...m.record, events: m.events || [], video: m.video, posterData: m.posterData, poster: m.poster, bodiesHidden: Boolean(m.bodiesHidden), status: 'ready' };
@@ -215,13 +189,14 @@ setTimeout(hideBoot, 12000);
 
 function hideBootWhenShown() {
   if (!rec || rec.status !== 'ready' || fallbackActive) return hideBoot();
+  if (isLink()) return hideBoot();
   if (isShot()) {
     const img = $('shot');
     return img.complete && img.naturalWidth ? hideBoot() : (img.addEventListener('load', hideBoot, { once: true }), img.addEventListener('error', hideBoot, { once: true }));
   }
   if (video.readyState >= 2) return hideBoot();
   // The thumbnail is already on screen (inlined in the details): show the page with it and let
-  // the video load behind the play button, instead of waiting for Drive's first frame.
+  // the video load behind the play button, instead of waiting for its first frame.
   if (driveMode ? rec.posterData : rec.hasPoster) return hideBoot();
   video.addEventListener('loadeddata', hideBoot, { once: true });
   video.addEventListener('error', hideBoot, { once: true });
@@ -234,10 +209,6 @@ async function load() {
     // Frame capture: only for the owner, when their BugSnap extension recognises this player.
     $('frameBtn').hidden = true;
     askForOwner();
-    // The video id is in the link, so streaming starts while the logs load.
-    // The built page may have started it already (setting src again would restart the download).
-    if (videoParam && !video.getAttribute('src')) video.src = driveMedia(videoParam);
-    else if (!videoParam) videoIdReady = videoIdOf().then((v) => (v && !video.getAttribute('src') && (video.src = driveMedia(v)), v));
   }
   if (embedded) document.documentElement.classList.add('embed', `embed-${embedMode}`);
   rec = await fetchRecording().catch(() => null);
@@ -254,7 +225,6 @@ async function load() {
   }
   if (!rec) {
     hideBoot();
-    if (driveMode && !s3Mode && (videoParam || (await videoIdReady))) return useDriveFallback('Recording details could not be loaded, so steps and logs are not shown. The video plays in Google Drive’s player.');
     document.querySelector('.topbar').hidden = true;
     $('layout').hidden = true;
     $('notfound').hidden = false;
@@ -323,39 +293,34 @@ function render() {
   // Share player: the camera button is only for the owner (see askForOwner).
   if (driveMode) $('frameBtn').hidden = !ownerHere || isShot() || fallbackActive;
   if (rec.status !== 'ready') {
-    // Recording, processing, or (public link) still uploading to Drive.
+    // Recording, processing, or (public link) still uploading to the bucket.
     stateEl.hidden = false;
     $('stageTitle').textContent = rec.status === 'recording' ? 'Still recording' : driveMode ? 'Uploading…' : 'Preparing video…';
     $('stageText').textContent = driveMode ? 'This recording is still uploading. It opens here automatically.' : 'This page updates by itself.';
     video.removeAttribute('src');
     $('bigPlay').hidden = true;
+  } else if (isLink()) {
+    stateEl.hidden = true;
+    renderLinkCard($('screen'), 'link-card');
   } else if (isShot()) {
     stateEl.hidden = true;
     // Local: the version query shows edits made in the editor.
-    const src = driveMode ? driveMedia(rec.video?.id || videoParam) : `/api/recordings/${encodeURIComponent(id)}/image?v=${encodeURIComponent(rec.updatedAt || '')}`;
+    const src = driveMode ? driveMedia(rec.video?.id) : `/api/recordings/${encodeURIComponent(id)}/image?v=${encodeURIComponent(rec.updatedAt || '')}`;
     // Embedded, the player is hidden behind the dialog: don't download what nobody sees.
     if (!embedded && $('shot').getAttribute('src') !== src) $('shot').src = src;
     $('shotLink').href = src;
-    $('download').href = driveMode && !s3Mode ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(rec.video?.id || videoParam)}` : src;
-    if (driveMode && !s3Mode) $('download').removeAttribute('download');
-    else $('download').setAttribute('download', `screenshot-${id}.png`);
+    $('download').href = src;
+    $('download').setAttribute('download', `screenshot-${id}.png`);
     $('download').dataset.tip = 'Download image';
   } else {
     stateEl.hidden = true;
     if (driveMode) {
-      const vid = rec.video?.id || videoParam;
+      const vid = rec.video?.id;
       if (!video.src || !video.src.includes(encodeURIComponent(vid))) video.src = driveMedia(vid);
       if (rec.posterData) video.poster = rec.posterData;
       else if (rec.poster?.id) video.poster = driveMedia(rec.poster.id);
-      if (s3Mode) {
-        $('download').href = driveMedia(vid);
-        $('download').setAttribute('download', 'recording.webm');
-      } else {
-        $('download').href = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(vid)}`;
-        $('download').removeAttribute('download');
-        $('download').target = '_blank';
-        watchForStall();
-      }
+      $('download').href = driveMedia(vid);
+      $('download').setAttribute('download', 'recording.webm');
     } else {
       const src = `/api/recordings/${encodeURIComponent(id)}/video`;
       // The version query makes the browser fetch the processed file once it replaces the raw one.
@@ -367,9 +332,6 @@ function render() {
     }
     $('bigPlay').hidden = !video.paused || video.currentTime > 0;
   }
-  const driveVideo = s3Mode ? null : driveMode ? rec.video?.id || videoParam : rec.drive?.status === 'done' && rec.drive.backend !== 's3' ? rec.drive.videoId : null;
-  $('openDrive').hidden = !driveVideo;
-  if (driveVideo) $('openDrive').href = `https://drive.google.com/file/d/${driveVideo}/view`;
   renderBanner();
 
   // Events originate in arbitrary web pages: coerce every displayed field to a string.
@@ -683,7 +645,7 @@ function renderDetails() {
   const who = meta.reporter || 'Someone';
   const when = rec.startedAt || rec.createdAt;
   const items = [
-    h('div', { class: 'item' }, h('span', { class: 'avatar' }, who.trim().charAt(0) || '?'), h('span', {}, h('strong', {}, who), isShot() ? ' captured this screenshot' : ` recorded this${durationSec ? ` (${fmt(durationSec)})` : ''}`, when ? ` · ${relative(new Date(when).toISOString())}` : '')),
+    h('div', { class: 'item' }, h('span', { class: 'avatar' }, who.trim().charAt(0) || '?'), h('span', {}, h('strong', {}, who), isLink() ? ' added this link from a customer' : isShot() ? ' captured this screenshot' : ` recorded this${durationSec ? ` (${fmt(durationSec)})` : ''}`, when ? ` · ${relative(new Date(when).toISOString())}` : '')),
   ];
   for (const issue of rec.github || []) {
     items.push(h('div', { class: 'item' }, h('span', { class: 'avatar drive' }, icon('github-logo')), h('span', {}, 'GitHub issue ', h('a', { href: issue.url, target: '_blank', rel: 'noopener noreferrer' }, `#${issue.number}`), ` in ${issue.repo}`)));
@@ -722,7 +684,7 @@ async function setSharing(shared, btn) {
   renderBanner();
 }
 
-/** Status line under the top bar: Drive upload problems, or how to share. */
+/** Status line under the top bar: upload problems, or how to share. */
 function renderBanner() {
   const banner = $('banner');
   const action = $('bannerAction');
@@ -755,63 +717,32 @@ function renderBanner() {
   };
   if (d.status === 'error') return set(`Upload failed: ${d.error}`, { tone: 'bad', button: { label: 'Retry', onClick: upload } });
   if (rec.driveConnected) return set('Not uploaded for sharing yet.', { button: { label: 'Upload', onClick: upload } });
-  set('Only you can open this link. Set up sharing (Google Drive or S3 storage) to share it.', { button: { label: 'Connect', onClick: () => (location.href = '/settings') } });
+  set('Only you can open this link. Set up S3 storage to share it.', { button: { label: 'Connect', onClick: () => (location.href = '/settings') } });
 }
 
-// When Google won't stream the file to us (throttled or blocked), Drive's own player still works.
-function useDriveFallback(message) {
-  hideBoot();
-  const vid = rec?.video?.id || videoParam;
-  if (!vid || fallbackActive) return;
-  fallbackActive = true;
-  video.pause();
-  video.removeAttribute('src');
-  video.load();
-  const frame = h('iframe', { src: drivePreview(vid), allow: 'autoplay; fullscreen', allowfullscreen: '', title: 'Recording' });
-  video.replaceWith(frame);
-  $('controls').hidden = true;
-  $('bigPlay').hidden = true;
-  $('stageState').hidden = true;
-  const banner = $('banner');
-  banner.hidden = false;
-  banner.className = 'banner';
-  setIcon($('bannerIcon'), 'info');
-  $('bannerText').textContent = message;
-  $('bannerAction').hidden = true;
-  if (!rec) {
-    $('title').textContent = 'Recording';
-    $('desc').hidden = true;
-    $('side').hidden = true;
-    $('layout').classList.add('no-side', 'side-gone');
-  }
-}
-
-let stallTimer;
-function watchForStall() {
-  clearTimeout(stallTimer);
-  if (video.readyState >= 2) return;
-  stallTimer = setTimeout(() => {
-    if (video.readyState >= 2 || fallbackActive) return;
-    const banner = $('banner');
-    banner.hidden = false;
-    banner.className = 'banner';
-    setIcon($('bannerIcon'), 'info');
-    $('bannerText').textContent = 'The video is slow to load from Google Drive.';
-    $('bannerAction').hidden = false;
-    $('bannerAction').textContent = 'Use Drive player';
-    $('bannerAction').onclick = () => useDriveFallback('Playing with Google Drive’s player. Steps still list what happened, but do not follow the video.');
-  }, 9000);
-}
-video.addEventListener('loadeddata', () => {
-  clearTimeout(stallTimer);
-  if (!fallbackActive && driveMode) $('banner').hidden = true;
-});
-video.addEventListener('error', () => {
-  if (isShot() || !rec) return;
-  if (driveMode && !s3Mode && rec?.status === 'ready') useDriveFallback('Google Drive would not stream this video to the player, so it plays in Drive’s own player. Steps still list what happened.');
-});
 
 /** Screenshots: image instead of video, and only the Info and Report tabs. */
+/** The customer's link as a card: its preview picture (when the page has one), title and address. */
+function renderLinkCard(parent, cls) {
+  const url = rec.meta?.sourceUrl || '';
+  const key = `${url}|${rec.updatedAt}`;
+  let card = parent.querySelector(`:scope > .${cls}`);
+  if (card?.dataset.key === key) return;
+  card?.remove();
+  const kind = rec.meta?.linkKind === 'video' ? 'Video' : rec.meta?.linkKind === 'image' ? 'Image' : 'Link';
+  const pic = rec.image?.width && !driveMode ? h('img', { src: `/api/recordings/${encodeURIComponent(id)}/image?v=${encodeURIComponent(rec.updatedAt || '')}`, alt: '' }) : h('div', { class: 'lc-none' }, icon(kind === 'Video' ? 'video-camera' : kind === 'Image' ? 'image' : 'link-simple'));
+  card = h('a', { class: cls, href: url, target: '_blank', rel: 'noopener noreferrer', 'data-key': key, 'data-tip': 'Open the link the customer shared' },
+    h('div', { class: 'lc-pic' }, pic, kind === 'Video' ? h('span', { class: 'lc-play' }, icon('play-fill')) : null),
+    h('div', { class: 'lc-body' },
+      h('span', { class: 'lc-kind' }, `${kind} from the customer · ${rec.meta?.site || shortUrl(url)}`),
+      h('strong', {}, rec.meta?.title || shortUrl(url)),
+      h('span', { class: 'lc-url' }, url),
+    ),
+    h('span', { class: 'btn sm lc-open' }, icon('arrow-square-out'), 'Open link'),
+  );
+  parent.append(card);
+}
+
 function setupShot() {
   if (shotSetup) return;
   shotSetup = true;
@@ -819,15 +750,13 @@ function setupShot() {
   video.removeAttribute('src');
   video.hidden = true;
   $('bigPlay').hidden = true;
-  $('shotLink').hidden = false;
+  $('shotLink').hidden = isLink();
   $('stage').classList.add('is-shot');
+  if (isLink()) $('download').hidden = true;
   $('copyAtTime').hidden = true;
-  if (!driveMode) $('annotate').hidden = false;
+  if (!driveMode && !isLink()) $('annotate').hidden = false;
   for (const t of ['steps', 'console', 'network', 'replay']) document.querySelector(`[data-tab="${t}"]`).hidden = true;
   if (!['info', 'report'].includes(location.hash.slice(1))) document.querySelector('[data-tab="info"]').click();
-  $('shot').addEventListener('error', () => {
-    if (driveMode && !s3Mode && rec?.status === 'ready') useDriveFallback('Google Drive would not send the image to the player, so it opens in Drive’s own viewer.');
-  });
 }
 
 function setCount(name, n, bad = 0, noun = '') {
@@ -1280,13 +1209,13 @@ function renderInfo() {
   }
   const when = new Date(rec.startedAt || rec.createdAt);
   const rows = [
-    [isShot() ? 'Captured' : 'Recorded', when.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })],
+    [isLink() ? 'Added' : isShot() ? 'Captured' : 'Recorded', when.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })],
     ['Duration', durationSec ? fmt(durationSec) : undefined],
-    [isShot() ? 'Captured by' : 'Recorded by', meta.reporter],
+    [isLink() ? 'Added by' : isShot() ? 'Captured by' : 'Recorded by', meta.reporter],
     ['GitHub issue', rec.github?.length ? [icon('github-logo'), ...rec.github.map((g, i) => [i ? ', ' : '', link(g.url, `#${g.number}`)]).flat()] : undefined],
     ['From recording', rec.fromRecordingInfo ? [icon('video-camera'), link(atTime(rec.fromRecordingInfo.viewerUrl, rec.fromRecordingInfo.at), `${rec.fromRecordingInfo.title} at ${fmt(rec.fromRecordingInfo.at)}`)] : undefined],
     ['Frames', rec.frameShots?.length ? [icon('camera'), ...rec.frameShots.map((f, i) => [i ? ', ' : '', link(f.viewerUrl, fmt(f.at))]).flat()] : undefined],
-    ['Type', isShot() ? `${meta.mode === 'phone' ? 'Phone screenshot' : 'Screenshot'}${rec.image?.width ? ` (${rec.image.width} × ${rec.image.height})` : ''}` : meta.mode === 'phone' ? 'Phone (this page)' : meta.mode === 'phone-screen' ? 'Phone (whole screen)' : meta.mode === 'desktop' ? `Screen (${{ monitor: 'entire screen', window: 'window', browser: 'browser tab' }[env.displaySurface] || 'screen'})` : 'Browser tab'],
+    ['Type', isLink() ? 'Link from the customer' : isShot() ? `${meta.mode === 'phone' ? 'Phone screenshot' : meta.source === 'link' ? 'Image from a link' : 'Screenshot'}${rec.image?.width ? ` (${rec.image.width} × ${rec.image.height})` : ''}` : meta.mode === 'imported' ? (meta.source === 'link' ? 'Video from a link' : 'Imported video') : meta.mode === 'phone' ? 'Phone (this page)' : meta.mode === 'phone-screen' ? 'Phone (whole screen)' : meta.mode === 'desktop' ? `Screen (${{ monitor: 'entire screen', window: 'window', browser: 'browser tab' }[env.displaySurface] || 'screen'})` : 'Browser tab'],
     ['Location', loc && loc.latitude !== undefined
       ? [icon('map-pin'), link(`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}#map=14/${loc.latitude}/${loc.longitude}`, `${loc.latitude.toFixed(3)}, ${loc.longitude.toFixed(3)}`)]
       : loc?.error ? 'Not available' : undefined],
@@ -1300,6 +1229,7 @@ function renderInfo() {
     ['Language', env.language],
     ['Connection', env.connection?.effectiveType],
     ['CPU / memory', env.hardwareConcurrency ? `${env.hardwareConcurrency} cores${env.deviceMemoryGb ? ` · ${env.deviceMemoryGb} GB+` : ''}` : undefined],
+    [isLink() ? 'Link' : "Customer's link", meta.sourceUrl ? link(meta.sourceUrl, shortUrl(meta.sourceUrl)) : undefined],
     [isShot() ? 'Page' : 'Start page', meta.startUrl ? link(meta.startUrl, shortUrl(meta.startUrl)) : undefined],
     ['Extension', meta.extensionVersion],
   ].filter(([, v]) => v !== undefined && v !== null && v !== '');
@@ -1596,18 +1526,17 @@ function timelineDuration() {
 
 // ---------------------------------------------------------------- bug report draft
 
-/** Drive image address for a public screenshot file, so GitHub shows it inline. */
-const driveImage = (fileId) => (fileId && /^[\w-]+$/.test(fileId) ? `https://lh3.googleusercontent.com/d/${fileId}=w4000` : '');
-/** Where it is: "Google Drive" or the S3 storage. */
-const placeName = (d) => (d?.backend === 's3' ? 'your storage' : 'Google Drive');
+/** Where shared files are. */
+const placeName = () => 'your storage';
 
 /** Markdown images for the issue: this screenshot, or the frames captured from this recording. */
 function imageLines() {
+  if (isLink()) return []; // the link itself is the attachment
   if (isShot()) {
-    const url = rec?.drive?.imageUrl || driveImage(rec?.drive?.videoId);
+    const url = rec?.drive?.imageUrl || '';
     return url ? [`![Screenshot](${url})`] : [];
   }
-  const urlOf = (f) => f.imageUrl || driveImage(f.fileId);
+  const urlOf = (f) => f.imageUrl || '';
   return (rec?.frameShots || []).filter(urlOf).map((f) => `![Frame at ${fmt(f.at)}](${urlOf(f)})`);
 }
 
@@ -1658,7 +1587,7 @@ function buildReport() {
     // Just the capture itself (and the screenshot shown as an image).
     '## Attachments',
     ...imageLines(),
-    `- ${isShot() ? 'Screenshot' : 'Recording'}: ${link}`,
+    `- ${isLink() ? 'Link from the customer' : isShot() ? 'Screenshot' : 'Recording'}: ${link}`,
     '',
     '## Actual result',
     '_What happened._',
@@ -1978,8 +1907,8 @@ async function copyText(text) {
 }
 
 /**
- * Make sure there is a public link before copying. A recording made before Google Drive was
- * connected gets its link reserved here, and its upload starts.
+ * Make sure there is a public link before copying. A recording made before S3 storage was
+ * set up gets its link reserved here, and its upload starts.
  */
 async function ensurePublicLink() {
   if (driveMode || rec?.shareUrl || !rec?.driveConnected) return;
@@ -2606,7 +2535,7 @@ async function writeGhWithClaude() {
     renderDetails();
     fillGhFromMarkdown(body.markdown);
     const link = shareLink();
-    if (link && !$('ghBody').value.includes(link)) $('ghBody').value += `\n\n**${isShot() ? 'Screenshot' : 'Recording'}:** ${link}`;
+    if (link && !$('ghBody').value.includes(link)) $('ghBody').value += `\n\n**${isLink() ? 'Attachment' : isShot() ? 'Screenshot' : 'Recording'}:** ${link}`;
     ghBodyEdited = false;
     ghAiFilled = true;
     hint.textContent = '';
@@ -2675,7 +2604,7 @@ async function openGitHub({ inline = false } = {}) {
     // The draft waits for the public link; the page may have loaded before it existed.
     await refreshLinks();
     if (!driveMode && !rec.shareUrl) {
-      const msg = "Google Drive isn't connected, so links only open on this computer. Reconnect it in BugSnap Settings.";
+      const msg = "S3 storage isn't set up, so links only open on this computer. Set it up in BugSnap Settings.";
       // In the create dialog its own alert sits above the footer, always in view.
       if (inline) crError(msg);
       else ghError(msg);
@@ -2726,7 +2655,7 @@ async function openGitHub({ inline = false } = {}) {
   }
 }
 
-/** Pick up the public link and Drive images reserved since the page loaded (never the local link in an issue). */
+/** Pick up the public link and shared images reserved since the page loaded (never the local link in an issue). */
 async function refreshLinks() {
   if (driveMode || (rec.shareUrl && (!rec.frames?.length || (rec.frameShots || []).every((f) => f.fileId)))) return;
   const fresh = await fetch(`/api/recordings/${encodeURIComponent(id)}?events=0`, { cache: 'no-store' })
@@ -3085,7 +3014,7 @@ async function captureFrame() {
     rec.frameShots = [...(rec.frameShots || []), { id: created.id, at, viewerUrl: created.viewerUrl, fileId: null }].sort((a, b) => a.at - b.at);
     renderInfo();
     renderReport();
-    // The Drive copy (for inline images in issues) appears a moment later.
+    // The copy in the bucket (for inline images in issues) appears a moment later.
     setTimeout(async () => {
       const r = await fetchRecording().catch(() => null);
       if (r?.frameShots) {
@@ -3151,7 +3080,7 @@ function openCreate() {
   crMedia();
   crSetKind();
   crNote();
-  // The link is reserved on Drive in the background; ask for it now so Create is quick.
+  // The link is reserved in the bucket in the background; ask for it now so Create is quick.
   ensurePublicLink().then(crNote);
   crFolderRender();
   crLoadFolders();
@@ -3427,8 +3356,9 @@ function crPickFolder() {
 function crNote() {
   if (!cr.open) return;
   const what = isShot() ? 'view it' : 'watch it';
+  if (isLink()) return void ($('crLinkNote').textContent = "The customer's link is the attachment. Create copies it.");
   $('crLinkNote').textContent = !rec.driveConnected && !rec.shareUrl
-    ? 'Google Drive is not connected, so only you can open the link. Connect it in BugSnap Settings.'
+    ? 'S3 storage is not set up, so only you can open the link. Set it up in BugSnap Settings.'
     : `Create copies the link and opens it in a new tab. Anyone with the link can ${what}.`;
 }
 
@@ -3438,7 +3368,14 @@ function crMedia() {
   if (!cr.open) return;
   const shot = isShot();
   const ready = rec.status === 'ready';
-  $('crImage').hidden = !shot;
+  $('crImage').hidden = !shot || isLink();
+  if (isLink()) {
+    crVideo.hidden = true;
+    $('crState').hidden = true;
+    $('crTrim').hidden = true;
+    $('crMedia').classList.add('is-shot');
+    return renderLinkCard($('crScreen') || $('crMedia'), 'link-card');
+  }
   crVideo.hidden = shot || !ready;
   $('crState').hidden = shot || ready;
   $('crTrim').hidden = shot || !ready;

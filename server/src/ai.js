@@ -453,6 +453,7 @@ Steps:
 - Build them from the captured steps: merge repeated typing into one step, drop noise (focus changes, scrolls, repeated clicks).
 - Don't invent steps the data or the reporter doesn't support. Keep typed values when they matter (never passwords or hidden values).
 - A screenshot has no captured steps: write the few steps needed to reach that screen and see the problem, from the page address and the reporter's words. When the image was pasted from elsewhere there is no page address either: name the screen in words, never make up an address.
+- A bug from a customer's link has nothing captured: write steps only from the reporter's words and the link's title; if they don't say, give one step that says to open the attached link.
 
 Attachments: exactly that one line, the capture's link. No other links.
 
@@ -494,10 +495,11 @@ function buildPrompt(c) {
   lines.push("Reporter's description (in their words):");
   lines.push(c.description?.trim() ? c.description.trim() : '(none given: infer from the captured data, and keep the expectation general)');
   lines.push('');
-  lines.push(`${c.capture === 'screenshot' ? 'Screenshot' : 'Recording'} link: ${c.link}`);
+  lines.push(c.capture === 'link' ? `Attachment (the link the customer shared; it is the evidence, put it under Attachments): ${c.link}` : `${c.capture === 'screenshot' ? 'Screenshot' : 'Recording'} link: ${c.link}`);
   lines.push(`Page title at start: ${c.title || 'unknown'}`);
   lines.push(`Start URL: ${c.startUrl || 'unknown'}`);
-  lines.push(c.capture === 'screenshot' ? (c.source === 'pasted' ? 'Capture: an image pasted from elsewhere (e.g. Snipping Tool), with annotations; no page address, steps or logs' : 'Capture: annotated screenshot of the visible page (no steps or logs are captured for screenshots)') : `Capture: ${c.mode === 'desktop' ? 'screen recording' : c.mode === 'phone' ? 'recording of a web page in a browser on an Android phone (taps, not clicks)' : c.mode === 'phone-screen' ? 'whole-screen recording of an Android phone (taps, not clicks)' : 'browser tab recording'}; duration ${c.duration}`);
+  if (c.sourceUrl && c.capture !== 'link') lines.push(`Link the customer shared (keep it in the report): ${c.sourceUrl}`);
+  lines.push(c.capture === 'link' ? `Capture: none. Only a link the customer shared (${c.linkKind === 'video' ? 'a video' : c.linkKind === 'image' ? 'an image' : 'a page'}), which you cannot open: rely on the title and the reporter's words; no steps, console or network were captured` : c.capture === 'screenshot' ? (c.source === 'link' ? 'Capture: an image from a link a customer shared (or the preview picture of their video page), with annotations; no page address, steps or logs' : c.source === 'pasted' ? 'Capture: an image pasted from elsewhere (e.g. Snipping Tool), with annotations; no page address, steps or logs' : 'Capture: annotated screenshot of the visible page (no steps or logs are captured for screenshots)') : c.mode === 'imported' ? `Capture: a video a customer sent (${c.source === 'link' ? 'from their link' : 'a file'}), not recorded with BugSnap; no steps, console or network were captured; duration ${c.duration}` : `Capture: ${c.mode === 'desktop' ? 'screen recording' : c.mode === 'phone' ? 'recording of a web page in a browser on an Android phone (taps, not clicks)' : c.mode === 'phone-screen' ? 'whole-screen recording of an Android phone (taps, not clicks)' : 'browser tab recording'}; duration ${c.duration}`);
   lines.push(`Environment: ${c.env}`);
   lines.push('');
   lines.push('Captured steps (time, action):');
@@ -556,8 +558,10 @@ export function reportContext({ record, events, link, description, kind }) {
     kind,
     description,
     link,
-    capture: record.type === 'screenshot' ? 'screenshot' : 'recording',
+    capture: record.type === 'link' ? 'link' : record.type === 'screenshot' ? 'screenshot' : 'recording',
+    linkKind: meta.linkKind,
     source: meta.source,
+    sourceUrl: meta.sourceUrl,
     title: meta.title,
     startUrl: meta.startUrl,
     mode: meta.mode,

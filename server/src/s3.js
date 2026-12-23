@@ -1,5 +1,5 @@
-// S3-compatible storage (Backblaze B2, Cloudflare R2, Wasabi, MinIO, AWS S3): the easy
-// alternative to Google Drive. Setup is a public bucket and an access key, nothing else.
+// S3-compatible storage (Backblaze B2, Cloudflare R2, Wasabi, MinIO, AWS S3): where share links
+// live. Setup is a public bucket and an access key, nothing else.
 //
 // The bucket holds everything a share link needs, so there is no separate player to host:
 //   p/…              the share player (uploaded by BugSnap, refreshed after updates)
@@ -12,7 +12,6 @@
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { Drive } from './drive.js';
 import { playerFiles } from './player-build.js';
 
 const MANIFEST_VERSION = 1;
@@ -157,7 +156,7 @@ export class S3Store {
     return Boolean(s.endpoint && s.bucket && s.accessKeyId && s.secretAccessKey && this.publicBase);
   }
 
-  /** Same meaning as Drive's: links can be made. */
+  /** Links can be made. */
   get connected() {
     return this.configured;
   }
@@ -333,9 +332,32 @@ export class S3Store {
     return { backend: 's3', manifestId: slug, videoId: null, shareUrl: this.shareUrlFor(slug) };
   }
 
-  async buildManifest(args) {
-    // Same content as on Drive; media are addressed by their key in the bucket.
-    return Drive.prototype.buildManifest.call(this, args);
+  /** What the share player reads: the record, its events and where its media is in the bucket. */
+  async buildManifest({ record, events, videoId, posterPath }) {
+    // Left out of share links: upload bookkeeping, and details only you need (which GitHub issues
+    // were made from it, which folder it sits in).
+    const { chunks, processing, drive, github, folderId, ...publicRecord } = record;
+    // Setting: leave request and response bodies (which can hold real user data) out of share links.
+    const bodiesHidden = !this.shareBodies;
+    if (bodiesHidden && Array.isArray(events)) {
+      events = events.map((e) => (e?.type === 'network' && (e.requestBody || e.responseBody) ? { ...e, requestBody: undefined, responseBody: undefined } : e));
+    }
+    let posterData = null;
+    if (posterPath) {
+      // Inline the small thumbnail so the player shows it without another request.
+      const jpg = await fs.readFile(posterPath).catch(() => null);
+      if (jpg && jpg.length < 200_000) posterData = `data:image/jpeg;base64,${jpg.toString('base64')}`;
+    }
+    return {
+      app: 'bugsnap',
+      version: MANIFEST_VERSION,
+      status: 'ready',
+      record: { ...publicRecord, status: 'ready', hasPoster: Boolean(posterData) },
+      events,
+      video: { id: videoId, mimeType: record.type === 'screenshot' ? 'image/png' : 'video/webm' },
+      posterData,
+      ...(bodiesHidden ? { bodiesHidden: true } : {}),
+    };
   }
 
   /** Upload a recording (into its reserved link when it has one). */

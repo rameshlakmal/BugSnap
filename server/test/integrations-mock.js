@@ -68,7 +68,7 @@ await new Promise((r) => mock.listen(MOCK, r));
 // ---------------------------------------------------------------- a throwaway BugSnap server
 const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bugsnap-int-'));
 const server = spawn(process.execPath, [path.join(here, '..', 'src', 'index.js')], {
-  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, NOTION_API_BASE: FAKE, BUGSNAP_TEST_SLACK: `${FAKE}/slack/`, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '' },
+  env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, NOTION_API_BASE: FAKE, BUGSNAP_TEST_SLACK: `${FAKE}/slack/` },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let log = '';

@@ -7,7 +7,7 @@ const port = Number(process.env.PORT || 4800);
 
 export const config = {
   port,
-  // Only this computer can reach the server by default (it holds your Google Drive access).
+  // Only this computer can reach the server by default (it holds your storage and tool keys).
   // Set HOST=0.0.0.0 to accept uploads from other machines.
   host: process.env.HOST || '127.0.0.1',
   // Base URL used when building share links, e.g. https://rec.yourco.com
@@ -24,18 +24,6 @@ export const config = {
   // on a shared server so recordings are reachable only through their share links.
   disableList: process.env.DISABLE_LIST === '1',
   publicDir: path.resolve(here, '..', 'public'),
-  // Google Drive publishing (see SETUP-GOOGLE-DRIVE.md). Empty = recordings stay local only.
-  google: {
-    clientId: process.env.GOOGLE_CLIENT_ID || '',
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-    folderName: process.env.DRIVE_FOLDER_NAME || 'BugSnap',
-    // Hosted server with a Web OAuth client: e.g. https://bugsnap.example.com/auth/google/callback
-    redirectUri: process.env.GOOGLE_REDIRECT_URI || '',
-  },
-  // Public share player, e.g. https://your-project.vercel.app
-  viewerUrl: process.env.VIEWER_URL || '',
-  // Browser API key the public player uses to read shared files (only needed to build it).
-  driveApiKey: process.env.DRIVE_API_KEY || '',
   // AI bug reports via Claude Code on this computer (no API key). Optional overrides:
   claudePath: process.env.CLAUDE_CODE_PATH || '',
   aiModel: process.env.AI_MODEL || 'sonnet',
