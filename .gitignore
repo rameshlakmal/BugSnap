@@ -1,5 +1,28 @@
+# Installed packages and local data (recordings, keys)
 node_modules/
 server/data/
 .env
+.env.*
+!.env.example
 *.log
+
+# Built files
 _site/
+dist/
+*.zip
+
+# Local drafts and notes, not part of BugSnap
+linkedin-post*.txt
+*.draft.md
+drafts/
+notes/
+
+# Editors, tools and the operating system
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak
