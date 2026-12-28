@@ -57,6 +57,9 @@ body.resizing .layout, body.resizing .side > * { transition: none; }
 .stage.is-shot .screen { aspect-ratio: auto; background: var(--surface-2); max-height: none; padding: 16px; }
 .shot { display: block; line-height: 0; border-radius: 8px; overflow: hidden; box-shadow: var(--shadow-md); cursor: zoom-in; max-width: 100%; }
 .shot img { display: block; max-width: 100%; max-height: calc(100dvh - 220px); width: auto; height: auto; background: #fff; }
+/* A full page: readable width, scrolled inside its frame */
+.stage.full-page .screen { max-height: calc(100dvh - 200px); overflow: auto; align-items: start; }
+.stage.full-page .shot img { max-height: none; }
 .modal-video img { max-width: 100%; max-height: 100%; border-radius: 10px; background: #fff; }
 .stage:fullscreen .screen { flex: 1; max-height: none; aspect-ratio: auto; }
 .bigplay {

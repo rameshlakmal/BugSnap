@@ -1,5 +1,6 @@
 // Capture bar (like the Windows Snipping Tool): one bar at the top of the page to take a screenshot
-// or start a recording, of a dragged area or the whole page.
+// or start a recording, of a dragged area or everything on screen. A screenshot can also be of the
+// full page, scrolled to the end (full-page.js).
 //
 // Injected by background.js after the visible tab has been captured, so nothing of ours is in the
 // screenshot. In screenshot mode that capture is shown frozen under the selection, so what you see
@@ -15,6 +16,9 @@
   const I = globalThis.ScreenRecIcons || {};
   const AREA_SVG =
     '<svg aria-hidden="true" viewBox="0 0 256 256"><path fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" d="M40 80V56a16 16 0 0 1 16-16h24M112 40h32M176 40h24a16 16 0 0 1 16 16v24M216 112v32M216 176v24a16 16 0 0 1-16 16h-24M144 216h-32M80 216H56a16 16 0 0 1-16-16v-24M40 144v-32"/></svg>';
+
+  const PAGE_SVG =
+    '<svg aria-hidden="true" viewBox="0 0 256 256"><path fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" d="M56 88V48a16 16 0 0 1 16-16h112a16 16 0 0 1 16 16v40M128 88v128M88 176l40 40 40-40"/></svg>';
 
   let mode = window.__bugsnapSnipMode === 'rec' ? 'rec' : 'shot';
   let recBusy = false; // a recording is already running: only screenshots
@@ -87,7 +91,8 @@
         </div>
         <span class="sep"></span>
         <button data-act="area" class="mark" aria-label="Drag to select an area"></button>
-        <button data-act="full" aria-label="Whole page"></button>
+        <button data-act="full" aria-label="Visible part"></button>
+        <button data-act="page" aria-label="Full page"></button>
         <button data-act="screen" aria-label="Screen or window"></button>
         <span class="sep"></span>
         <button data-act="cancel" aria-label="Cancel"></button>
@@ -126,7 +131,9 @@
     setButton('shot', I.camera, 'Screenshot', 'S');
     setButton('rec', I['video-camera'], recBusy ? 'Already recording' : 'Record', recBusy ? '' : 'R');
     setButton('area', AREA_SVG, mode === 'shot' ? 'Drag to select an area' : 'Drag to select an area to record');
-    setButton('full', mode === 'shot' ? I['corners-out'] : I.browser, mode === 'shot' ? 'Whole page' : 'Record this tab', 'Enter');
+    setButton('full', mode === 'shot' ? I['corners-out'] : I.browser, mode === 'shot' ? 'Visible part of the page' : 'Record this tab', 'Enter');
+    setButton('page', PAGE_SVG, 'Full page, with what is below', 'F');
+    btn('page').hidden = mode !== 'shot';
     setButton('screen', I.monitor, 'Record screen or window');
     btn('screen').hidden = mode !== 'rec';
     setButton('cancel', I.x, 'Cancel', 'Esc');
@@ -189,6 +196,7 @@
       mode = name;
       applyMode();
     } else if (name === 'full') whole();
+    else if (name === 'page' && mode === 'shot') finish({ type: 'snip:full' });
     else if (name === 'screen' && mode === 'rec') finish({ type: 'snip:record', target: 'desktop' });
     else if (name === 'cancel') cancel();
   }
@@ -272,6 +280,7 @@
     const k = e.key;
     if (k === 'Escape') cancel();
     else if (k === 'Enter') whole();
+    else if ((k === 'f' || k === 'F') && mode === 'shot' && !e.ctrlKey && !e.metaKey) act('page');
     else if (k === 's' || k === 'S') act('shot');
     else if (k === 'r' || k === 'R') act('rec');
     else return;

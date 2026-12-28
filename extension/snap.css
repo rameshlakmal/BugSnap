@@ -71,6 +71,11 @@ body { display: flex; flex-direction: column; background: var(--surface); }
 .stage::-webkit-scrollbar { display: none; }
 .canvas-wrap { position: relative; line-height: 0; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px var(--border), var(--shadow-lg); background: #fff; animation: rise-in .25s var(--ease); }
 canvas { display: block; max-width: 100%; max-height: calc(100dvh - 104px); cursor: crosshair; touch-action: none; }
+/* A full page screenshot: as wide as fits, scrolled up and down (with a scrollbar to show it) */
+.stage.tall { align-items: start; flex: none; height: calc(100dvh - 53px); scrollbar-width: thin; }
+html.embed .stage.tall { height: calc(100dvh - 49px); }
+.stage.tall::-webkit-scrollbar { display: block; width: 10px; }
+.stage.tall canvas, html.embed .stage.tall canvas { max-height: none; height: auto; }
 canvas.text-mode { cursor: text; }
 .empty { display: grid; justify-items: center; gap: 6px; text-align: center; color: var(--muted); padding: 24px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
 .empty .icon { width: 34px; height: 34px; color: var(--faint); }

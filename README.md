@@ -130,8 +130,9 @@ Choose who writes the report:
 
 ### 📸 Screenshots with annotation
 
-Press **Alt+Shift+S** for the capture bar (like the Windows Snipping Tool): pick screenshot or recording, then drag over an area or take the whole page. Open menus and dialogs stay open while you select. Then mark it up: arrows, shapes (rectangle, ellipse, line, triangle, double arrow), highlight, pen, text, numbered markers and blur. Every mark can be moved and resized later, and text can be edited in place with its own size, colour and background.
+Press **Alt+Shift+S** for the capture bar (like the Windows Snipping Tool): pick screenshot or recording, then drag over an area, take what is on screen (**Enter**) or the **full page** with everything below it (**F**). Open menus and dialogs stay open while you select. Then mark it up: arrows, shapes (rectangle, ellipse, line, triangle, double arrow), highlight, pen, text, numbered markers and blur. Every mark can be moved and resized later, and text can be edited in place with its own size, colour and background.
 
+- **Full page** scrolls the page by itself and joins the screens into one tall image. Headers and chat buttons appear once, and it works in apps where only the main area scrolls. It takes about a second per screen: stay on the tab until the editor opens, or press **Esc** to cancel. Very long pages stop after about 20 screens (16,000 pixels), and content inside embedded frames is not scrolled.
 - **Already have a picture?** Taken with the Snipping Tool, Print Screen or your phone: copy it, then press **Alt+Shift+V** (or **Paste** in the panel). The editor opens with it, ready to mark up and turn into a GitHub issue or a link. You can also drop an image file on it.
 - **A customer sent a link or a video?** On the same screen, paste their link (Loom, YouTube, Google Drive, an image…) and write the bug: the link itself is the attachment, nothing is downloaded or copied. BugSnap shows it as a card with the page's title and preview picture, and the issue gets it under **Attachment**. A video file they emailed can be dropped in too: it opens in the player like a recording. Pages are only read for the card when they are on the public internet, never this computer or your local network.
 - **Ctrl+C** copies the annotated image, ready to paste anywhere.
@@ -209,7 +210,7 @@ Windows: double-click **`setup.cmd`**. macOS and Linux: run **`./setup.sh`** in 
 
 **4. Record your first bug**
 
-Click the BugSnap icon on any website, then **Record this tab**. Or press **Alt+Shift+S** for the capture bar: screenshot or recording, of an area or the whole page.
+Click the BugSnap icon on any website, then **Record this tab**. Or press **Alt+Shift+S** for the capture bar: screenshot or recording, of an area, the screen or the full page.
 
 **5. Connect your tools (optional)**
 
@@ -255,7 +256,7 @@ Run the server on an always-on machine (for example a free Oracle Cloud VM) so y
 |---|---|
 | **Alt+Shift+X** | Stop recording |
 | **Alt+Shift+P** | Pause or resume |
-| **Alt+Shift+S** | Capture bar: screenshot or recording, area or whole page |
+| **Alt+Shift+S** | Capture bar: screenshot or recording, area, visible part or full page |
 | **Alt+Shift+V** | New screenshot from an image you copied (Snipping Tool, Print Screen) |
 | **Ctrl+C** (in the editor) | Copy the annotated screenshot |
 | **S** (in the player) | Capture the current frame as a screenshot |
@@ -302,6 +303,7 @@ extension/               Chrome/Edge extension (Manifest V3, plain JavaScript, n
   popup.*                record, screenshot, last recording
   recorder.*, offscreen.*  screen and tab recording
   snip.js, snap.*        area selection and screenshot editor
+  full-page.js           full page screenshots (scroll, capture, join)
   review.*               the share-or-report dialog after a recording
   library.*              All recordings window (with folders)
   settings.*             settings page
@@ -345,7 +347,7 @@ npm run test:phone   # phone recording helpers, offline
 - Recordings stop automatically after 30 minutes.
 - Screen recordings capture any app on video, but steps and logs come only from browser tabs.
 - The control bar appears in tab recordings. Minimise it to a dot if it's in the way.
-- Screenshots capture the visible page and its details; console and network logs come only with recordings.
+- Screenshots capture the page and its details; console and network logs come only with recordings.
 - Phone recording needs Android 11 or newer with Wireless debugging on, and the phone on the same Wi-Fi as the computer running BugSnap. Some phones turn Wireless debugging off when the Wi-Fi changes or after a while; turn it on again and the phone reconnects. iPhones aren't supported.
 - On a phone, steps and logs come from the browser tab with the BugSnap button. The faded bubble shows in *Record this page* videos (it's part of the page); screenshots hide it.
 

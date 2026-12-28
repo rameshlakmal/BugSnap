@@ -90,7 +90,7 @@ The setup page copies the folder path for you.
 ## Step 5. Try it
 
 - Click the BugSnap icon on any website → **Record this tab**. Click stop when done, and the recording opens with its link.
-- Or press **Alt+Shift+S** for the capture bar: screenshot or recording, of an area or the whole page.
+- Or press **Alt+Shift+S** for the capture bar: screenshot or recording, of an area, the screen or the full page.
 
 | Shortcut | Does |
 | --- | --- |

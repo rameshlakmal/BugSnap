@@ -41,7 +41,12 @@ const SHAPES = ['rect', 'ellipse', 'line', 'triangle', 'darrow'];
 const LINEAR = ['arrow', 'line', 'darrow']; // two end points
 const BOXED = ['rect', 'ellipse', 'triangle', 'highlight', 'blur']; // four corners
 // Sizes scale with the image so marks look the same on small and large captures.
-const unit = () => Math.max(3, Math.round(Math.max(canvas.width, canvas.height) / 300));
+// A full page screenshot can be very tall: there they are sized as for one screen of it.
+const markSpan = () => {
+  const m = draft?.meta;
+  return m?.fullPage ? Math.max(canvas.width, Math.min(canvas.height, (m.viewport?.height || 0) * (m.scale || 1))) : Math.max(canvas.width, canvas.height);
+};
+const unit = () => Math.max(3, Math.round(markSpan() / 300));
 // Image pixels per CSS pixel (the canvas is shown scaled to fit).
 const px = () => canvas.width / Math.max(1, canvas.getBoundingClientRect().width);
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -169,14 +174,30 @@ function handleAt(p) {
 
 // ---------------------------------------------------------------- drawing
 
+/** The rows of a full page that are on screen (with a little around them), in image pixels. */
+function rowsOnScreen() {
+  const r = canvas.getBoundingClientRect();
+  const k = px();
+  const y = Math.max(0, Math.floor((-r.top - 100) * k));
+  return { y, h: Math.max(1, Math.min(canvas.height, Math.ceil((innerHeight - r.top + 100) * k)) - y) };
+}
+
 function render({ preview = null, clean = false } = {}) {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(base, 0, 0);
+  // Redrawing all of a very tall image on every pointer move is slow: only what is on screen is
+  // drawn, and scrolling draws the rest. The export (clean) always draws everything.
+  const part = !clean && $('stage').classList.contains('tall') ? rowsOnScreen() : { y: 0, h: canvas.height };
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, part.y, canvas.width, part.h);
+  ctx.clip();
+  ctx.clearRect(0, part.y, canvas.width, part.h);
+  ctx.drawImage(base, 0, part.y, canvas.width, part.h, 0, part.y, canvas.width, part.h);
   const all = preview ? [...shapes, preview] : shapes;
   // Blur first so other marks can sit on top of a blurred area.
   for (const s of all) if (s.type === 'blur') drawBlur(s);
   for (const s of all) if (s.type !== 'blur' && !(editing && s === editing.shape)) drawShape(s);
   if (!clean && !editing && selected !== null && shapes[selected]) drawSelection(shapes[selected]);
+  ctx.restore();
   if (!clean) updateTextBar();
 }
 
@@ -186,7 +207,7 @@ function drawBlur(s) {
   const { x, y, w, h } = norm(s);
   if (w < 2 || h < 2) return;
   // Pixelate: shrink the region then draw it back up without smoothing.
-  const block = Math.max(8, Math.round(Math.max(canvas.width, canvas.height) / 110));
+  const block = Math.max(8, Math.round(markSpan() / 110));
   const tw = Math.max(1, Math.round(w / block));
   const th = Math.max(1, Math.round(h / block));
   // The small pixelated copy is kept per area: redraws (every pointer move while dragging any
@@ -772,10 +793,18 @@ $('textDel').addEventListener('click', () => {
   removeSelected();
 });
 addEventListener('resize', () => {
+  if (draft && $('stage').classList.contains('tall')) render();
   placeEditor();
   updateTextBar();
 });
+let scrollDraw = 0;
 $('stage').addEventListener('scroll', () => {
+  if ($('stage').classList.contains('tall') && !scrollDraw) {
+    scrollDraw = requestAnimationFrame(() => {
+      scrollDraw = 0;
+      render(action?.kind === 'draw' ? { preview: action.shape } : {});
+    });
+  }
   placeEditor();
   updateTextBar();
 });
@@ -985,7 +1014,7 @@ function exportBlob() {
 }
 
 let toastTimer;
-function toast(text, ok = true) {
+function toast(text, ok = true, ms = 1800) {
   const t = $('toast');
   $('toastText').textContent = text;
   const ic = t.querySelector('.icon');
@@ -993,7 +1022,7 @@ function toast(text, ok = true) {
   t.classList.toggle('bad', !ok);
   t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), 1800);
+  toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
 
 let copyTimer;
@@ -1465,6 +1494,7 @@ function loadImage(src) {
       URL.revokeObjectURL(imgUrl); // decoded into the image: the URL is no longer needed
       canvas.width = base.naturalWidth;
       canvas.height = base.naturalHeight;
+      fitStage();
       shapes = Array.isArray(ann.shapes) ? ann.shapes : [];
       history = [clone(shapes)];
       at = 0;
@@ -1495,11 +1525,17 @@ function loadImage(src) {
   }
 })();
 
+/** A full page is shown at the width of the editor and scrolls; everything else fits whole. */
+function fitStage() {
+  $('stage').classList.toggle('tall', !!draft?.meta?.fullPage && canvas.height > canvas.width * 0.8);
+}
+
 /** A new capture: show it, then save it on the server straight away so it is never lost. */
 async function openDraft() {
   await loadImage(draft.image);
   canvas.width = base.naturalWidth;
   canvas.height = base.naturalHeight;
+  fitStage();
   render();
   updateHistory();
   fillMeta(draft.meta);
@@ -1509,6 +1545,7 @@ async function openDraft() {
   setState('saving', 'Saving…');
   await createOnServer();
   setState('saved', 'Saved');
+  if (draft.meta.truncated) toast('This page is very long, so the picture stops before its end.', false, 6000);
   fetchLink();
   mountPanel();
   if (version !== savedVersion) scheduleSave();

@@ -752,6 +752,7 @@ function setupShot() {
   $('bigPlay').hidden = true;
   $('shotLink').hidden = isLink();
   $('stage').classList.add('is-shot');
+  $('stage').classList.toggle('full-page', !!rec.meta?.fullPage);
   if (isLink()) $('download').hidden = true;
   $('copyAtTime').hidden = true;
   if (!driveMode && !isLink()) $('annotate').hidden = false;

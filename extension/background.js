@@ -5,6 +5,8 @@
 // content scripts react to it). Status flow:
 //   starting -> countdown -> recording <-> paused -> stopping -> (cleared)
 
+import { captureFullPage } from './full-page.js';
+
 export const DEFAULT_SETTINGS = {
   serverUrl: 'http://localhost:4800',
   uploadToken: '',
@@ -256,7 +258,7 @@ async function startSnap(tabId, mode = 'shot', { fromShortcut = false } = {}) {
   if (!/^(https?|file):/.test(tab.url || '')) throw new Error("This page can't be captured. Open a website first.");
   // The bar is already up (shortcut pressed twice): capturing again would photograph the bar.
   const [{ result: open } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__bugsnapSnip }).catch(() => []);
-  if (open) return;
+  if (open || fullPageBusy) return;
   // Give the panel a moment to close so it isn't in the picture (the shortcut opens no panel).
   if (!fromShortcut) await new Promise((r) => setTimeout(r, 220));
   const [image, meta] = await Promise.all([
@@ -284,6 +286,41 @@ async function startFromBar(msg, tabId) {
   } catch (err) {
     await chrome.storage.local.set({ lastError: { message: err.message, at: Date.now() } });
     throw err;
+  }
+}
+
+// A full page screenshot is being taken (the page scrolls by itself meanwhile).
+let fullPageBusy = false;
+
+/** The capture bar asked for the full page, including what is below the screen. */
+async function finishFullPage(tabId) {
+  const { snapPending: p } = await chrome.storage.session.get('snapPending');
+  await chrome.storage.session.remove('snapPending');
+  await takeSnapImage('pending').catch(() => {});
+  if (!p || p.tabId !== tabId || fullPageBusy) return;
+  fullPageBusy = true;
+  // Progress goes on the toolbar icon: anything shown on the page would be in the picture.
+  const showProgress = !(await getRec());
+  try {
+    if (showProgress) badge('…', '#e5484d');
+    const shot = await captureFullPage(tabId, p.windowId, (pct) => showProgress && badge(`${pct}%`));
+    if (showProgress) badge('');
+    if (!shot) return; // Esc
+    const { png, width, height, scale, vw, vh, truncated } = shot;
+    await putSnapImage('draft', png);
+    await chrome.storage.session.set({
+      snapDraft: { width, height, meta: { ...p.meta, fullPage: true, ...(truncated ? { truncated } : {}), viewport: p.meta.viewport || { width: vw, height: vh }, scale } },
+    });
+    await showCreateDialog('snap.html?embed=1', tabId, 'snap.html');
+  } catch (err) {
+    await chrome.storage.local.set({ lastError: { message: err.message, at: Date.now() } });
+    if (showProgress) {
+      badge('!', '#e5484d');
+      setTimeout(() => badge(''), 6000);
+    }
+    throw err;
+  } finally {
+    fullPageBusy = false;
   }
 }
 
@@ -790,6 +827,7 @@ const handlers = {
   'settings:open': (msg) =>
     /^[a-z]{2,20}$/.test(msg?.section || '') ? chrome.tabs.create({ url: chrome.runtime.getURL(`settings.html#${msg.section}`) }) : chrome.runtime.openOptionsPage(),
   'snip:done': (msg, sender) => finishSnap(msg, sender.tab?.id),
+  'snip:full': (_msg, sender) => finishFullPage(sender.tab?.id),
   'snip:cancel': async () => {
     await chrome.storage.session.remove('snapPending');
     await takeSnapImage('pending').catch(() => {});
@@ -973,7 +1011,7 @@ const handlers = {
 // Content scripts run inside web pages, so treat what they send as untrusted: they may only ask for
 // the few things the page UI needs. Everything else (start a recording, settings, the recorder's
 // own messages) must come from one of BugSnap's own pages.
-const FROM_PAGES = new Set(['replay:open', 'content:hello', 'page:events', 'control', 'frame:capture', 'open:url', 'player:origin', 'share:link', 'snap:edit', 'snip:cancel', 'snip:done', 'snip:image', 'snip:record']);
+const FROM_PAGES = new Set(['replay:open', 'content:hello', 'page:events', 'control', 'frame:capture', 'open:url', 'player:origin', 'share:link', 'snap:edit', 'snip:cancel', 'snip:done', 'snip:full', 'snip:image', 'snip:record']);
 const EXTENSION_ORIGIN = chrome.runtime.getURL('');
 
 // ---- Background "Create": the dialog closes as soon as Create is clicked. The server trims the
