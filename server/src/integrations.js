@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { openAsBlob } from 'node:fs';
+import { withoutTechnical } from '../public/tech-details.js';
 
 export class IntegrationError extends Error {
   constructor(message, status = 400) {
@@ -131,6 +132,8 @@ function richText(text) {
   return out.slice(0, 100);
 }
 
+const chunks = (s, n) => Array.from({ length: Math.ceil(s.length / n) }, (_, i) => s.slice(i * n, (i + 1) * n));
+
 /** Markdown to Notion blocks (headings, lists, code, images, paragraphs). Notion takes 100 per request. */
 export function toNotionBlocks(md) {
   const blocks = [];
@@ -140,7 +143,7 @@ export function toNotionBlocks(md) {
     if (/^\s*```/.test(line)) {
       const code = [];
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
-      blocks.push({ object: 'block', type: 'code', code: { language: 'plain text', rich_text: [{ type: 'text', text: { content: code.join('\n').slice(0, 1900) } }] } });
+      blocks.push({ object: 'block', type: 'code', code: { language: 'plain text', rich_text: chunks(code.join('\n'), 1900).slice(0, 100).map((content) => ({ type: 'text', text: { content } })) } });
       continue;
     }
     if (!line.trim()) continue;
@@ -280,7 +283,8 @@ const slack = {
     return {};
   },
   message({ title, markdown, link }) {
-    let text = toSlack(markdown);
+    // The technical block would be cut in half here; it is one click away in BugSnap.
+    let text = toSlack(withoutTechnical(markdown));
     if (text.length > 2900) text = `${text.slice(0, 2900)}…`;
     const blocks = [
       { type: 'header', text: { type: 'plain_text', text: clip(title || 'Bug report', 150), emoji: true } },

@@ -7,6 +7,7 @@
 //    video from the same bucket.
 
 import { createReplay } from './viewer-replay.js';
+import { collectEvidence, technicalDetails } from './tech-details.js';
 
 const $ = (id) => document.getElementById(id);
 const CONFIG = globalThis.SCREENREC_CONFIG || {};
@@ -1596,6 +1597,7 @@ function buildReport() {
     '## Expected result',
     '_What should have happened._',
     '',
+    ...(isLink() ? [] : [technicalDetails({ meta, evidence: collectEvidence([...steps, ...lists.console, ...lists.network]) }), '']),
   ].join('\n');
 }
 

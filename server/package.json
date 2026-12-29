@@ -13,6 +13,7 @@
     "user": "node --env-file-if-exists=.env scripts/user.js",
     "test:integrations": "node test/integrations-mock.js",
     "test:update": "node test/update-test.js",
+    "test:report": "node test/report-test.js",
     "test:notes": "node test/notes-test.js",
     "test:replay": "node test/replay-test.js",
     "test:phone": "node test/phone-test.js",

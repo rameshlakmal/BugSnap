@@ -112,8 +112,10 @@ Describe the problem in a sentence, pick **Bug** or **Suggestion**, and click **
 Pricing Page - Start trial button does nothing
 [suggestion] Pricing Page - It would be better to …
 
-Description · Preconditions · Steps to reproduce · Attachments · Actual result · Expected result
+Description · Preconditions · Steps to reproduce · Attachments · Actual result · Expected result · Technical details
 ```
+
+The report is written for people first, and for the AI agent that may fix the bug. **Technical details** at the end is one block to copy into Claude Code, Cursor or similar: the exact page address, the buttons and fields used (selectors, test ids), the console errors with their stack trace, and the requests that belong to the bug with the server's error answer. The AI only picks which captured items matter; BugSnap writes them in exactly as they were captured. Values typed into requests are left out (only field names are listed), but read the block before you post to a public repository: an error answer can contain private data. Slack messages leave this block out.
 
 <p align="center"><img src="docs/images/ai-report.png" alt="Report tab with a description and an AI-written bug report" width="900" /></p>
 

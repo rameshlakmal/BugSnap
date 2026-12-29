@@ -37,6 +37,7 @@ jobs:
       - run: node test/integrations-mock.js
       - run: node test/update-test.js
       - run: node test/notes-test.js
+      - run: node test/report-test.js
       - run: node test/replay-test.js
       - run: node test/phone-test.js
       - run: node test/s3-mock.js
