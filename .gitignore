@@ -26,3 +26,9 @@ Thumbs.db
 desktop.ini
 *.tmp
 *.bak
+
+# Markdown files stay local, except the ones users of BugSnap need
+*.md
+!/README.md
+!/INSTALL.md
+!/SECURITY.md

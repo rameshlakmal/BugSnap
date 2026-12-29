@@ -16,7 +16,7 @@ Screen recordings and screenshots with console logs, network requests, user step
 
 **[Website](https://rameshlakmal.github.io/BugSnap/)** · **[Install guide](INSTALL.md)** · [Quick start](#quick-start) · [Features](#features) · [How it works](#how-it-works)
 
-<img src="docs/images/player.png" alt="BugSnap player with the video on the left and DevTools steps on the right" width="900" />
+<img src="site/assets/img/player-steps.webp" alt="BugSnap player: the recording on the left, the recorded steps on the right" width="900" />
 
 </div>
 
@@ -43,13 +43,13 @@ Writing a good bug report takes longer than finding the bug. BugSnap does the bo
 
 A small control bar sits at the bottom of the page while you record: countdown, pause, stop and discard. Click the **pen** on it to draw on the page while you talk: pen, arrow or box, in red, yellow or white. The drawing is part of the video. **Done** (or Esc) clears it and gives you the page back; Ctrl+Z undoes the last mark. When you stop, the recording opens in a dialog right on top of the page you were testing (see below).
 
-<p align="center"><img src="docs/images/control-bar.png" alt="Recording control bar: starting, countdown, recording and paused states" width="420" /></p>
+<p align="center"><img src="site/assets/img/rec-error.webp" alt="Recording a checkout page that shows an error, with the BugSnap control bar at the bottom" width="900" /></p>
 
 ### 📱 Record on an Android phone, over Wi-Fi
 
 Test on a real phone and still get the network requests, console errors and steps, the same as on your computer. No cable, and nothing is added to the website you test.
 
-<p align="center"><img src="docs/images/phone.png" alt="The BugSnap button on a phone's web page, its menu, and the recording bubble with Stop" width="720" /></p>
+<p align="center"><img src="site/assets/img/phone.webp" alt="The BugSnap button on a phone's web page, its menu, and the recording bubble with Stop" width="720" /></p>
 
 **Pair the phone once** (Android 11 or newer, on the same Wi-Fi as your computer):
 
@@ -91,6 +91,8 @@ Video on the left, DevTools on the right, synced to the timeline.
 - **Info**: browser, OS, window size, time zone and every page visited.
 - Keyboard controls (Space, J/L, M, F), resizable panel, and **Copy link at 0:07** to point at an exact moment.
 
+<p align="center"><img src="site/assets/img/player-network.webp" alt="Network tab with the failed order request in red" width="900" /></p>
+
 ### 🔁 Replay a bug once it's fixed
 
 Every recording becomes a test you can run again. Open the **Replay** tab in the player:
@@ -101,6 +103,8 @@ Every recording becomes a test you can run again. Open the **Replay** tab in the
 - **Run on**: replay on another copy of the site, like `http://localhost:3000` or staging, to check a fix before it ships.
 - **Replay** opens a small window, asks how to click, runs the steps in a new browser window and shows each step and check passing or failing. **Real clicks** use Chrome's debugger, so every site reacts as if a person clicked (Chrome shows a "started debugging this browser" bar while it runs). **Simple clicks** need no debugger and show no bar, but a few sites ignore them. Results are saved on the recording, with a picture of the page at the end, and **Post to issue** adds a "✅ Verified fixed" (or "❌ Still failing") comment to its GitHub issue.
 - **Playwright test** downloads the same steps and checks as a `.spec.ts` file. Put it in your project so the bug can't come back unnoticed: `BASE_URL=http://localhost:3000 npx playwright test`.
+
+<p align="center"><img src="site/assets/img/player-run.webp" alt="Replay tab: a replay marked Fixed, and the checks it ran" width="900" /></p>
 
 Replays follow links into new tabs, open hover menus, scroll long lists to find an item, and work inside rich text editors, web components and frames on the page. They stay on the recorded site (a step that leads to another site stops the run) and skip file uploads. If a step fails, choose **Try again**, **Continue** or **Stop here**. Steps recorded before BugSnap 1.12 replay from their CSS path and names, which breaks more easily.
 
@@ -117,7 +121,7 @@ Description · Preconditions · Steps to reproduce · Attachments · Actual resu
 
 The report is written for people first, and for the AI agent that may fix the bug. **Technical details** at the end is one block to copy into Claude Code, Cursor or similar: the exact page address, the buttons and fields used (selectors, test ids), the console errors with their stack trace, and the requests that belong to the bug with the server's error answer. The AI only picks which captured items matter; BugSnap writes them in exactly as they were captured. Values typed into requests are left out (only field names are listed), but read the block before you post to a public repository: an error answer can contain private data. Slack messages leave this block out.
 
-<p align="center"><img src="docs/images/ai-report.png" alt="Report tab with a description and an AI-written bug report" width="900" /></p>
+<p align="center"><img src="site/assets/img/player-report.webp" alt="Report tab with a short description and the bug report written by Claude" width="900" /></p>
 
 Choose who writes the report:
 
@@ -141,11 +145,11 @@ Press **Alt+Shift+S** for the capture bar (like the Windows Snipping Tool): pick
 - Screenshots **save automatically** the moment the editor opens, so you never lose one.
 - Reopen any screenshot later with **Annotate** and keep editing.
 
-<p align="center"><img src="docs/images/screenshot-editor.png" alt="Screenshot editor with toolbar, an arrow and page details" width="900" /></p>
-
 ### 🐙 GitHub issues in one click
 
 Choose **GitHub issue** in the dialog after a capture (or **Send to GitHub** in the player). The form is already filled with the preconditions, steps and attachments. Describe the bug and click **Write with Claude** to write the full report. Pick the repository, labels, assignees, milestone and project boards (with their Severity, Priority and other dropdowns), then **Create**. Screenshots and captured frames go into the issue as images, not links, and the issue number shows on the recording so you can find it again.
+
+<p align="center"><img src="site/assets/img/gh-comment.webp" alt="GitHub issue with a Verified fixed comment from BugSnap listing the checks that passed" width="900" /></p>
 
 ### 🔌 Jira, GitLab, Slack and Notion
 
@@ -157,13 +161,9 @@ Every recording and screenshot lands in **All recordings**, even if you never co
 
 Group them by project with **folders**: create one with **+** in the sidebar, then drag cards onto it, use the folder button on a card, or **Ctrl+click** several cards and choose **Move to folder**. Deleting a folder never deletes what's in it.
 
-<p align="center"><img src="docs/images/recordings.png" alt="All recordings window with thumbnails, error badges and a GitHub issue badge" width="900" /></p>
-
 ### ⚙️ Simple settings
 
 Everything is on one page, opened from the gear in the extension: your name, server, phone, sharing, AI provider, GitHub, Jira, GitLab, Slack, Notion and keyboard shortcuts. Changes save as you make them. Explanations sit behind the small **(i)** next to each setting: hover over it or tap it. Your S3 storage is set on the setup page (`http://localhost:4800/setup`).
-
-<p align="center"><img src="docs/images/settings.png" alt="BugSnap settings page" width="760" /></p>
 
 ---
 
@@ -250,7 +250,20 @@ Background start on Windows: `powershell -ExecutionPolicy Bypass -File server\sc
 
 ### Host it for your team
 
-Run the server on an always-on machine (for example a free Oracle Cloud VM) so you don't have to keep your computer on. One script installs everything with HTTPS, each person signs in with their own name and password, and the extension connects with a personal access key. The first person added is the admin who manages settings and connected accounts; everyone signed in shares the team's recordings. Step by step: [docs/hosting-a-server.md](docs/hosting-a-server.md).
+Run the server on an always-on machine (for example a free Oracle Cloud VM) so you don't have to keep your computer on. One script installs everything with HTTPS, each person signs in with their own name and password, and the extension connects with a personal access key. The first person added is the admin who manages settings and connected accounts; everyone signed in shares the team's recordings.
+
+On Ubuntu 24.04, with ports 80 and 443 open and a domain pointing at the server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rameshlakmal/BugSnap/master/server/deploy/setup.sh -o setup.sh
+REPO=https://github.com/rameshlakmal/BugSnap.git bash setup.sh <your-domain>
+
+cd /opt/bugsnap/app/server
+sudo -u bugsnap npm run user add <name>     # asks for a password, prints an access key
+sudo systemctl restart bugsnap
+```
+
+No domain? Use the server's IP with [sslip.io](https://sslip.io), like `129-154-10-20.sslip.io`. Then put `https://<your-domain>` and the access key in the extension's **Settings → Server**. To update later, run `bash /opt/bugsnap/app/server/deploy/update.sh`.
 
 ### Keyboard shortcuts
 
@@ -365,4 +378,4 @@ Made for faster, clearer bug reports. [MIT licensed](LICENSE) · [Security](SECU
 
 ## How this was built
 
-BugSnap was built with Claude Code as the implementation partner. I owned the product idea, the feature design, the architecture decisions and every review; Claude wrote most of the code under my direction. The main decisions and their trade-offs are recorded in [docs/decisions](docs/decisions/README.md).
+BugSnap was built with Claude Code as the implementation partner. I owned the product idea, the feature design, the architecture decisions and every review; Claude wrote most of the code under my direction.
