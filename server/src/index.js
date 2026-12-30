@@ -12,6 +12,7 @@ import { processVideo, makeImagePoster, trimVideo, extractFrame, run as runFfmpe
 import { cleanLink, previewLink, saveVideo, ImportError } from './importer.js';
 import { PhoneManager } from './phone/index.js';
 import { S3Store } from './s3.js';
+import { CloudOnly, cloudUrl } from './cloud-only.js';
 import { ReportWriter, reportContext } from './ai.js';
 import { GitHub, splitReport } from './github.js';
 import { Auth } from './auth.js';
@@ -55,6 +56,7 @@ const drive = new Proxy(
 // The setup page (/setup) holds where recordings go and your bucket's details.
 const setup = new SetupStore({ dataDir: config.dataDir });
 await setup.load();
+await setup.startCloudOnly();
 function applySetup() {
   s3.configure(setup.s3Settings());
   if (setup.saved.storage === 's3' && s3.configured) s3.syncPlayer().catch((err) => console.error('S3: could not upload the share player:', err.message));
@@ -576,9 +578,9 @@ app.put('/api/recordings/:id/original', requireUploadToken, express.raw({ type: 
   }
 });
 
-app.get('/api/recordings/:id/original', uploaderOrLocalRead, (req, res) => {
+app.get('/api/recordings/:id/original', uploaderOrLocalRead, async (req, res, next) => {
   const p = [storage.file(req.params.id, 'original.png'), storage.imagePath(req.params.id)].find((f) => f && existsSync(f));
-  if (!p) return res.sendStatus(404);
+  if (!p) return fromCloud(req, res, next);
   res.sendFile(p, { headers: { 'Cache-Control': 'no-store' } });
 });
 
@@ -595,15 +597,28 @@ app.put('/api/recordings/:id/annotations', requireUploadToken, express.json({ li
 
 app.get('/api/recordings/:id/annotations', uploaderOrLocalRead, async (req, res) => {
   try {
+    // Without the original (kept only in the cloud) the marks are already part of the image.
+    if (!existsSync(storage.file(req.params.id, 'original.png'))) return res.json({ version: 1, shapes: [] });
     res.json(JSON.parse(await fsp.readFile(storage.file(req.params.id, 'annotations.json'), 'utf8')));
   } catch {
     res.json({ version: 1, shapes: [] });
   }
 });
 
-app.get('/api/recordings/:id/image', (req, res) => {
+/** The video or image is not on this computer: send it from the bucket, when it is there. */
+async function fromCloud(req, res, next) {
+  try {
+    const record = await storage.get(req.params.id).catch(() => null);
+    if (!record || !(await cloud.stream(req, res, record))) res.status(404).json({ error: 'No file yet' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+app.get('/api/recordings/:id/image', async (req, res, next) => {
   const p = storage.imagePath(req.params.id);
-  if (!p) return res.sendStatus(404);
+  if (!p) return fromCloud(req, res, next);
+  if (await cloud.streamFirst(req, res)) return;
   res.sendFile(p, { headers: { 'Cache-Control': 'private, max-age=60' } });
 });
 
@@ -798,12 +813,21 @@ function queueManifestRefresh(id) {
   });
 }
 
+// Setting: keep videos and images only in the bucket (src/cloud-only.js).
+const cloud = new CloudOnly({
+  storage,
+  enabled: () => setup.cloudOnly && drive.connected,
+  since: () => setup.saved.cloudOnlySince || '',
+  busy: (id) => queued.has(id) || refreshTimers.has(id) || reservations.has(id) || trimming.has(id) || posterTimers.has(id),
+  graceMs: process.env.BUGSNAP_CLOUD_ONLY_GRACE_MS ? Number(process.env.BUGSNAP_CLOUD_ONLY_GRACE_MS) : undefined,
+});
+
 async function uploadToDrive(id) {
   try {
     await reservations.get(id)?.catch(() => {});
     const record = await storage.get(id);
     if (record.type === 'link') return;
-    const videoPath = record.type === 'screenshot' ? storage.imagePath(id) : storage.videoPath(id);
+    const videoPath = await cloud.restore(id);
     if (!videoPath) throw new Error(record.type === 'screenshot' ? 'No image to upload' : 'No video file to upload');
     const store = storeOf(record);
     if (!store.connected) {
@@ -822,6 +846,7 @@ async function uploadToDrive(id) {
     });
     const after = await patchDrive(id, { ...result, status: 'done', error: undefined, videoRev: record.videoRev || undefined });
     console.log(`[drive ${id}] shared: ${result.shareUrl}`);
+    setTimeout(cloudSweep, cloud.graceMs + 1000).unref();
     // Title or description edited while uploading: publish the latest.
     if (after.meta?.title !== record.meta?.title || after.meta?.description !== record.meta?.description) queueManifestRefresh(id);
   } catch (err) {
@@ -877,7 +902,7 @@ app.post('/api/setup/check-s3', adminOnly, async (req, res, next) => {
 
 app.get('/setup', adminOnly, (req, res) => res.sendFile(path.join(config.publicDir, 'setup.html')));
 
-app.get('/api/drive', localOnly, (req, res) => res.json({ ...drive.status(), shareBodies: drive.shareBodies }));
+app.get('/api/drive', localOnly, (req, res) => res.json({ ...drive.status(), shareBodies: drive.shareBodies, cloudOnly: setup.cloudOnly }));
 
 // ---------------------------------------------------------------- updates (src/update.js)
 // One-click updates are for BugSnap on your own computer; a hosted server uses deploy/update.sh.
@@ -914,7 +939,11 @@ app.post('/api/drive/prefs', adminOnly, express.json({ limit: '4kb' }), async (r
         for (const r of await storage.list()) if (r.drive?.status === 'done' && r.drive.manifestId) queueManifestRefresh(r.id);
       }
     }
-    res.json({ ...drive.status(), shareBodies: drive.shareBodies });
+    if (typeof req.body?.cloudOnly === 'boolean') {
+      await setup.update({ cloudOnly: req.body.cloudOnly });
+      cloud.sweep().catch((err) => console.error('[cloud]', err.message));
+    }
+    res.json({ ...drive.status(), shareBodies: drive.shareBodies, cloudOnly: setup.cloudOnly });
   } catch (err) {
     next(err);
   }
@@ -936,7 +965,11 @@ app.post('/api/recordings/:id/sharing', localOnly, express.json({ limit: '4kb' }
     const files = family.flatMap((r) => [r.drive?.manifestId, r.drive?.videoId]).filter(Boolean);
     if (!files.length) return res.status(409).json({ error: 'This is not uploaded yet.' });
     // Files in the bucket are public or gone: stopping deletes them, sharing again uploads them again.
-    if (!shared) await s3.unshare(files);
+    // If the bucket has the only copy, bring it back to this computer first.
+    if (!shared) {
+      for (const r of family) if (cloudUrl(r) && !(await cloud.restore(r.id))) throw new Error('The recording could not be brought back to this computer, so it is still shared.');
+      await s3.unshare(files);
+    }
     for (const r of family) if (r.drive) await patchDrive(r.id, { unshared: !shared });
     if (shared) for (const r of family) if (r.drive && r.status === 'ready') queueDriveUpload(r.id);
     res.json({ shared, shareUrl: shareUrlOf(await storage.get(record.id)) });
@@ -1270,12 +1303,12 @@ app.post('/api/integrations/slack/test', localOnly, async (req, res, next) => {
 /** Screenshot files on this computer for a capture: the screenshot itself, or a recording's frames. */
 async function localImages(record) {
   if (record.type === 'screenshot') {
-    const p = storage.imagePath(record.id);
+    const p = await cloud.restore(record.id);
     return p ? [{ name: 'screenshot', path: p }] : [];
   }
   const out = [];
   for (const f of record.frames?.length ? await frameShotsOf(record) : []) {
-    const p = storage.imagePath(f.id);
+    const p = await cloud.restore(f.id);
     if (p) out.push({ name: `frame-${clock(f.at).replace(/:/g, 'm')}s`, path: p });
   }
   return out;
@@ -1418,7 +1451,7 @@ async function createFrame(parent, at, pageUrlRaw) {
 
 const frameParent = async (id) => {
   const parent = await storage.get(id);
-  const ok = parent.type !== 'screenshot' && !parent.meta?.fromRecording && storage.videoPath(parent.id);
+  const ok = parent.type !== 'screenshot' && !parent.meta?.fromRecording && (storage.videoPath(parent.id) || cloudUrl(parent));
   return ok ? parent : null;
 };
 const frameAt = (v) => Math.max(0, Math.min(Number(v) || 0, 24 * 3600));
@@ -1445,7 +1478,7 @@ app.post('/api/recordings/:id/frames/extract', requireUploadToken, express.json(
     const tmp = storage.file(parent.id, `frame-${Date.now()}.png`);
     let shot;
     try {
-      shot = await extractFrame({ ffmpegPath: config.ffmpegPath, videoPath: storage.videoPath(parent.id), at, outPath: tmp });
+      shot = await extractFrame({ ffmpegPath: config.ffmpegPath, videoPath: await cloud.restore(parent.id), at, outPath: tmp });
     } finally {
       fsp.rm(tmp, { force: true }).catch(() => {});
     }
@@ -1496,7 +1529,7 @@ async function trimRecording(id, { start: from, end: to } = {}) {
   const tmp = storage.file(id, 'video.trim.webm');
   try {
     const record = await storage.get(id);
-    const inPath = storage.videoPath(id);
+    const inPath = record.status === 'ready' && record.type !== 'screenshot' ? await cloud.restore(id) : null;
     if (record.type === 'screenshot' || record.status !== 'ready' || !inPath) throw Object.assign(new Error('Only finished recordings can be trimmed'), { status: 409 });
     const total = (record.durationMs || 0) / 1000;
     const start = Math.max(0, Number(from) || 0);
@@ -1698,9 +1731,10 @@ app.get('/api/recordings/:id', async (req, res, next) => {
   }
 });
 
-app.get('/api/recordings/:id/video', (req, res) => {
+app.get('/api/recordings/:id/video', async (req, res, next) => {
   const p = storage.videoPath(req.params.id);
-  if (!p) return res.status(404).json({ error: 'No video yet' });
+  if (!p) return fromCloud(req, res, next);
+  if (await cloud.streamFirst(req, res)) return;
   // sendFile handles HTTP Range requests, which is what makes streaming and seeking work.
   res.sendFile(p, { headers: { 'Content-Type': 'video/webm', 'Cache-Control': 'private, max-age=60' } });
 });
@@ -1855,6 +1889,11 @@ const sweep = () =>
     .catch((err) => console.error('sweep failed', err.message));
 sweep();
 setInterval(sweep, 60 * 60 * 1000).unref();
+
+// With "only in the cloud" on, uploaded recordings leave this computer after an hour without changes.
+const cloudSweep = () => cloud.sweep().catch((err) => console.error('[cloud]', err.message));
+setTimeout(cloudSweep, 60 * 1000).unref();
+setInterval(cloudSweep, 10 * 60 * 1000).unref();
 
 // Uploads cut short by a restart start again.
 if (drive.connected) {

@@ -182,6 +182,8 @@ flowchart LR
 2. The **BugSnap server** (on your computer, or hosted for your team) makes the video seekable, builds the thumbnail and uploads it to **your own S3 bucket** (Backblaze B2, Cloudflare R2 or any S3 storage).
 3. The **share link** opens a static player that lives in the same bucket and streams straight from it, so there is no website to host. People watching don't need the server or an account.
 
+With a bucket connected, recordings are kept in the cloud: they play from your bucket, and the video or image is removed from your computer about an hour after it is uploaded and checked. Details, logs and thumbnails stay in `server/data`. To keep the files on your computer too, turn off **Settings → Sharing → Keep recordings only in the cloud**.
+
 Your API keys and tokens stay on the server, in `server/data`. They are never sent to the browser or to the public player.
 
 ---

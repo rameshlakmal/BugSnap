@@ -19,7 +19,8 @@ export class NotFoundError extends Error {
 
 /**
  * Local storage: one folder per recording on disk. Finished recordings are also
- * uploaded to your S3 bucket for sharing (see s3.js); these files stay as the working copy.
+ * uploaded to your S3 bucket for sharing (see s3.js); these files stay as the working copy,
+ * unless recordings are kept only in the cloud (see cloud-only.js).
  *
  *   <dataDir>/<id>/record.json   status + metadata
  *   <dataDir>/<id>/video.raw.webm chunks appended as they arrive

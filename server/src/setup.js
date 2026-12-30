@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const FIELDS = ['githubRepo', 'storage', 'finished', 'shareBodies', 's3Endpoint', 's3Region', 's3Bucket', 's3KeyId', 's3SecretKey', 's3PublicUrl'];
+const FIELDS = ['githubRepo', 'storage', 'finished', 'shareBodies', 'cloudOnly', 's3Endpoint', 's3Region', 's3Bucket', 's3KeyId', 's3SecretKey', 's3PublicUrl'];
 const STORAGES = ['s3', 'local'];
 
 const clean = (v, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -41,6 +41,10 @@ export class SetupStore {
       if (!(key in patch)) continue;
       if (key === 'finished') this.saved.finished = Boolean(patch.finished);
       else if (key === 'shareBodies') this.saved.shareBodies = Boolean(patch.shareBodies);
+      else if (key === 'cloudOnly') {
+        this.saved.cloudOnly = Boolean(patch.cloudOnly);
+        this.saved.cloudOnlySince = ''; // chosen by the user: older recordings too
+      }
       else if (key === 'storage') this.saved.storage = STORAGES.includes(patch.storage) ? patch.storage : 'local';
       else if (key === 's3Endpoint' || key === 's3PublicUrl') {
         let url = clean(patch[key]).replace(/\/+$/, '');
@@ -55,6 +59,21 @@ export class SetupStore {
         this.saved.githubRepo = m ? m[1] : '';
       } else this.saved[key] = clean(patch[key]);
     }
+    await this.persist();
+  }
+
+  /** Videos and images are kept only in the bucket, unless turned off. */
+  get cloudOnly() {
+    return this.saved.cloudOnly !== false;
+  }
+
+  /**
+   * On by default, but then only for recordings made from now on: an update must not remove files
+   * someone already has on this computer. Turning it on in Settings includes the older ones.
+   */
+  async startCloudOnly() {
+    if (this.saved.cloudOnly !== undefined || this.saved.cloudOnlySince) return;
+    this.saved.cloudOnlySince = new Date().toISOString();
     await this.persist();
   }
 

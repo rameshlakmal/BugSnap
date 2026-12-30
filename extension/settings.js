@@ -100,6 +100,19 @@ $('shareBodies').addEventListener('change', async () => {
   }
   box.disabled = false;
 });
+$('cloudOnly').addEventListener('change', async () => {
+  const box = $('cloudOnly');
+  box.disabled = true;
+  try {
+    const d = await api('POST', '/api/drive/prefs', { cloudOnly: box.checked });
+    box.checked = d.cloudOnly === true;
+    toast(box.checked ? 'Recordings already uploaded, older ones too, are being removed from this computer' : 'New recordings will stay on this computer too');
+  } catch (err) {
+    box.checked = !box.checked;
+    toast(err.message, false);
+  }
+  box.disabled = false;
+});
 $('captureLocation').addEventListener('change', () => savePrefs({ captureLocation: $('captureLocation').checked }));
 $('uploadToken').addEventListener('input', debounce(() => savePrefs({ uploadToken: $('uploadToken').value.trim() }).then(checkServer), 700));
 $('serverUrl').addEventListener('change', async () => {
@@ -168,6 +181,8 @@ async function loadDrive() {
     $('driveDetails').hidden = !d.connected;
     $('shareBodiesRow').hidden = !d.connected;
     $('shareBodies').checked = d.shareBodies === true;
+    $('cloudOnlyRow').hidden = !d.connected;
+    $('cloudOnly').checked = d.cloudOnly === true;
     if (d.provider === 's3') {
       if (!d.configured) {
         $('driveSub').textContent = 'Not finished on the setup page.';
